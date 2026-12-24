@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use eframe::egui::emath::easing::{cubic_out, quadratic_in_out};
-use eframe::egui::{Align2, Color32, Rect, Shadow, Ui, Vec2, lerp, pos2, vec2};
+use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::{Align2, Color32, Galley, Rect, Shadow, Ui, Vec2, lerp, pos2, vec2};
 use screenshotix::library::{Moment, Shot};
 
 use super::thumbnails::Preview;
@@ -8,9 +11,12 @@ use crate::{film, widgets};
 
 pub const HEIGHT: f32 = PICTURE_HEIGHT + CAPTION_HEIGHT;
 const PICTURE_HEIGHT: f32 = 116.0;
-const CAPTION_HEIGHT: f32 = 24.0;
+const CAPTION_HEIGHT: f32 = 44.0;
+const CAPTION_TOP: f32 = 4.0;
+const FACTS_HEIGHT: f32 = 20.0;
 const FRAME: f32 = 3.0;
 const RAISED_SCALE: f32 = 1.62;
+const RAISED_TEXT_SCALE: f32 = 1.25;
 const RAISED_RADIUS: f32 = 4.0;
 const HOLES_HEIGHT: f32 = 6.0;
 const HOLES_GAP: f32 = 4.0;
@@ -23,11 +29,19 @@ pub struct Card<'a> {
     pub preview: Option<&'a Preview>,
 }
 
+struct Caption {
+    title: Arc<Galley>,
+    scale: f32,
+    padding: f32,
+    height: f32,
+}
+
 impl Card<'_> {
     pub fn paint(&self, ui: &Ui, place: Rect, is_chosen: bool) {
-        self.paint_shot(ui, place, 1.0, 0.0);
+        let (picture, caption) = place.split_top_bottom_at_y(place.top() + PICTURE_HEIGHT);
+        self.paint_picture(ui, picture, 1.0, 0.0);
+        self.paint_caption(ui, caption, &self.caption(ui, place.width(), 0.0));
         if is_chosen {
-            let picture = Rect::from_min_size(place.min, vec2(place.width(), PICTURE_HEIGHT));
             widgets::paint_ring(ui, picture.expand2(vec2(5.0, 4.0)));
         }
     }
@@ -37,7 +51,9 @@ impl Card<'_> {
         let scale = lerp(1.0..=RAISED_SCALE, share);
         let unit = share * scale;
         let holes = unit * (HOLES_HEIGHT + 2.0 * HOLES_GAP);
-        let size = place.size() * scale + vec2(0.0, 2.0 * holes);
+        let picture_size = vec2(place.width(), PICTURE_HEIGHT) * scale;
+        let caption = self.caption(ui, picture_size.x, share);
+        let size = picture_size + vec2(0.0, 2.0 * holes + caption.height);
         let card = keep_inside(Rect::from_center_size(place.center(), size), limits);
         let film = Colors::of(ui).amber;
         let shadow = Shadow {
@@ -49,9 +65,8 @@ impl Card<'_> {
         ui.painter().add(shadow.as_shape(card, RAISED_RADIUS));
         film::paint_base(ui.painter(), card, RAISED_RADIUS, film);
 
-        let picture_top = card.top() + holes;
-        let picture_bottom = picture_top + PICTURE_HEIGHT * scale;
-        for top in [card.top(), picture_bottom] {
+        let picture = Rect::from_min_size(card.min + vec2(0.0, holes), picture_size);
+        for top in [card.top(), picture.bottom()] {
             let row = Rect::from_min_size(
                 pos2(card.left() + 5.0, top + unit * HOLES_GAP),
                 vec2(card.width() - 10.0, unit * HOLES_HEIGHT),
@@ -59,14 +74,13 @@ impl Card<'_> {
             let shift = time * HOLES_PER_SECOND;
             film::paint_running_holes(ui.painter(), row, shift, scale, film.hole);
         }
-        let inside = Rect::from_min_max(pos2(card.left(), picture_top), card.max);
-        self.paint_shot(ui, inside, scale, time);
+        self.paint_picture(ui, picture, scale, time);
+        let place = card.with_min_y(card.bottom() - caption.height);
+        self.paint_caption(ui, place, &caption);
     }
 
-    fn paint_shot(&self, ui: &Ui, place: Rect, scale: f32, time: f32) {
+    fn paint_picture(&self, ui: &Ui, frame: Rect, scale: f32, time: f32) {
         let painter = ui.painter();
-        let size = vec2(place.width(), PICTURE_HEIGHT * scale);
-        let frame = Rect::from_min_size(place.min, size);
         let window = frame.shrink(FRAME);
         painter.rect_filled(frame, 2.0, Color32::WHITE);
         painter.rect_filled(window, 0.0, MOUNT);
@@ -76,27 +90,48 @@ impl Card<'_> {
             let (target, part) = fit(texture.resolution_vec2(), window, largest, time);
             painter.image(texture.id(), target, part, Color32::WHITE);
         }
+    }
 
-        let top = place.bottom() - CAPTION_HEIGHT * scale;
-        let padding = 2.0 + (scale - 1.0) * 8.0;
-        let caption = Rect::from_min_max(pos2(place.left(), top), place.max);
-        let caption = caption.shrink2(vec2(padding, 0.0));
+    fn caption(&self, ui: &Ui, width: f32, share: f32) -> Caption {
+        let scale = lerp(1.0..=RAISED_TEXT_SCALE, share);
+        let padding = lerp(2.0..=8.0, share);
+        let room = width - 2.0 * padding;
+        let font = bold((TEXT_SIZE * scale).round());
+        let title = self.shot.title.clone();
+        let mut job = LayoutJob::simple(title, font, Color32::WHITE, room);
+        if share == 0.0 {
+            job.wrap = TextWrapping::truncate_at_width(room);
+        }
+        let title = ui.painter().layout_job(job);
+        let hidden_rows = title.size().y * (1.0 - 1.0 / title.rows.len() as f32);
+        Caption {
+            title,
+            scale,
+            padding,
+            height: CAPTION_HEIGHT * scale + hidden_rows * share,
+        }
+    }
+
+    fn paint_caption(&self, ui: &Ui, place: Rect, caption: &Caption) {
+        let Caption { scale, padding, .. } = *caption;
+        let place = place.shrink2(vec2(padding, 0.0));
+        let facts_top = place.bottom() - FACTS_HEIGHT * scale;
+        let (title, facts) = place.split_top_bottom_at_y(facts_top);
+        let corner = title.min + vec2(0.0, CAPTION_TOP * scale);
+        ui.painter_at(title)
+            .galley(corner, caption.title.clone(), Color32::WHITE);
         let write = |place, align, text, font| {
-            painter.text(place, align, text, font, Color32::WHITE);
+            ui.painter().text(place, align, text, font, Color32::WHITE);
         };
         if let Some(moment) = Moment::of(self.shot.changed) {
             let font = bold((TEXT_SIZE * scale).round());
-            write(
-                caption.left_center(),
-                Align2::LEFT_CENTER,
-                moment.clock(),
-                font,
-            );
+            let left = facts.left_center();
+            write(left, Align2::LEFT_CENTER, moment.clock(), font);
         }
         if let Some(preview) = self.preview {
             let font = regular((DETAIL_SIZE * scale).round());
             let text = preview.size_text();
-            write(caption.right_center(), Align2::RIGHT_CENTER, text, font);
+            write(facts.right_center(), Align2::RIGHT_CENTER, text, font);
         }
     }
 }

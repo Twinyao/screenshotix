@@ -22,7 +22,6 @@ pub enum Event {
     MenuRequested(POINT),
     PageRequested(Page),
     QuietSwitched,
-    GamingSwitched,
     NotificationClicked,
     TaskbarCreated,
     SettingsChanged,

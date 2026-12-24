@@ -45,9 +45,6 @@ impl Origin<'_> {
 pub fn take(mode: Mode, pause: Duration) -> Outcome {
     let settings = Settings::load(&Settings::file());
     thread::sleep(pause);
-    if settings.is_gaming {
-        return capture_game(&settings);
-    }
     if mode == Mode::Scrolling {
         return capture_scrolling(&settings);
     }
@@ -71,18 +68,6 @@ pub fn wait_for_saving() {
     drop(SAVING.write());
 }
 
-fn capture_game(settings: &Settings) -> Outcome {
-    let (bounds, _) = capture::screen_with_cursor();
-    let windows = desktop::windows(&bounds);
-    let picture = capture::grab(&bounds, settings.is_cursor_shown)?;
-    finish(
-        &picture,
-        &picture.area(),
-        settings,
-        &Origin::Screen(&windows),
-    )
-}
-
 fn capture_now(mode: Mode, settings: &Settings) -> Outcome {
     let everything = capture::all_screens();
     let windows = desktop::windows(&everything);
@@ -96,7 +81,7 @@ fn capture_now(mode: Mode, settings: &Settings) -> Outcome {
         Mode::Region | Mode::Scrolling => None,
     };
     let origin = Origin::Screen(&windows);
-    if settings.after_shot == AfterShot::Edit {
+    if settings.opens_editor() {
         let screens = capture::screens(&everything);
         let mut editor = Editor::for_screens(picture, screens, Purpose::Edit);
         editor.selection = chosen;
@@ -126,7 +111,7 @@ fn capture_scrolling(settings: &Settings) -> Outcome {
         height: area.height() as i32,
     })?;
     let origin = Origin::Page(desktop::title_in(&windows, &area));
-    if settings.after_shot == AfterShot::Edit {
+    if settings.opens_editor() {
         return edit_picture(picture, settings, &origin);
     }
     finish(&picture, &picture.area(), settings, &origin)
@@ -159,7 +144,6 @@ fn run_editor(
         Origin::File(file) => Format::of(file),
         Origin::Screen(_) | Origin::Page(_) => None,
     };
-    editor.take_tool(settings.starting_tool());
     editor.take_color(settings.pen.color);
     editor.take_thickness(settings.pen.thickness);
     editor.recent_colors.clone_from(&settings.recent_colors);
@@ -185,13 +169,11 @@ fn run_editor(
 fn remember(editor: &Editor, settings: &Settings, format: Format) {
     let is_same = editor.pen == settings.pen
         && editor.recent_colors == settings.recent_colors
-        && editor.tool == settings.last_tool
         && format == settings.format;
     if is_same {
         return;
     }
     let _ = Settings::update(&Settings::file(), |stored| {
-        stored.last_tool = editor.tool;
         if editor.pen != settings.pen {
             stored.pen = editor.pen;
         }
@@ -228,7 +210,11 @@ fn finish(picture: &Picture, area: &Area, settings: &Settings, origin: &Origin<'
     let texts = Texts::current();
     let saved = || origin.save(picture, area, settings, settings.format);
     let copied = || clipboard::write_picture(picture).map(|()| Report::Copied);
-    if settings.after_shot == AfterShot::Copy && !settings.is_gaming {
+    if settings.is_quiet {
+        let report = with_spare(copied, saved, texts.saved)?;
+        return with_spare(saved, || Ok(report), texts.copied);
+    }
+    if settings.after_shot == AfterShot::Copy {
         return with_spare(copied, saved, texts.saved);
     }
     with_spare(saved, copied, texts.copied)

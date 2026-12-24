@@ -8,27 +8,30 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::DWMWA_TRANSITIONS_FORCEDISABLED;
 use windows_sys::Win32::Graphics::Gdi::ValidateRect;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE,
-    VK_HOME, VK_LBUTTON, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT,
+    GetKeyState, MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetCapture, UnregisterHotKey,
+    VK_BACK, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_HOME, VK_LBUTTON, VK_LEFT, VK_MENU,
+    VK_RETURN, VK_RIGHT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowRect, IDC_CROSS,
-    IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
-    KF_REPEAT, LoadCursorW, MSG, SW_SHOW, SetCursor, SetForegroundWindow, ShowWindow,
-    TranslateMessage, WHEEL_DELTA, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DISPLAYCHANGE,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK,
-    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR,
+    DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowRect, HWND_TOPMOST,
+    IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE,
+    IDC_SIZEWE, KF_REPEAT, LoadCursorW, MSG, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
+    WHEEL_DELTA, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_HOTKEY,
+    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 use crate::canvas::{Canvas, Graphics};
-use crate::editor::{Command, Editor, Key, Pointer};
+use crate::editor::{Command, Editor, Key, Pointer, Purpose};
 use crate::geometry::{Bounds, Point};
 use crate::layout::{Panels, TextWidths};
 use crate::painter::{self, Images};
 use crate::{capture, clipboard, printing, win};
 
 const WINDOW_CLASS: &str = "ScreenshotixOverlay";
+const ESCAPE_HOTKEY_ID: i32 = 1;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Input {
@@ -50,7 +53,7 @@ thread_local! {
 
 pub fn run(editor: &mut Editor, bounds: &Bounds) -> Result<(Command, OverlayWindow)> {
     let graphics = Graphics::new()?;
-    let window = OverlayWindow::new(bounds)?;
+    let window = OverlayWindow::new(bounds, editor.purpose)?;
     let mut session = Session {
         window: window.0,
         graphics: &graphics,
@@ -60,7 +63,7 @@ pub fn run(editor: &mut Editor, bounds: &Bounds) -> Result<(Command, OverlayWind
         is_changed: true,
     };
     let mut surface = session.surface(editor)?;
-    window.show();
+    window.show(editor.purpose);
     session.point_at(editor, cursor_in(bounds));
     let mut message = MSG::default();
     loop {
@@ -89,24 +92,38 @@ pub fn run(editor: &mut Editor, bounds: &Bounds) -> Result<(Command, OverlayWind
 pub struct OverlayWindow(HWND);
 
 impl OverlayWindow {
-    fn new(bounds: &Bounds) -> io::Result<Self> {
-        let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    fn new(bounds: &Bounds, purpose: Purpose) -> io::Result<Self> {
+        let focus = match purpose {
+            Purpose::Edit => 0,
+            Purpose::Pick => WS_EX_NOACTIVATE,
+        };
+        let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | focus;
         let window = win::create_window(WINDOW_CLASS, Some(procedure), style, bounds)?;
         win::set_attribute(window as isize, DWMWA_TRANSITIONS_FORCEDISABLED, true);
         Ok(Self(window))
     }
 
-    fn show(&self) {
-        unsafe {
-            ShowWindow(self.0, SW_SHOW);
-            SetForegroundWindow(self.0);
+    fn show(&self, purpose: Purpose) {
+        match purpose {
+            Purpose::Edit => unsafe {
+                ShowWindow(self.0, SW_SHOW);
+                SetForegroundWindow(self.0);
+            },
+            Purpose::Pick => unsafe {
+                RegisterHotKey(self.0, ESCAPE_HOTKEY_ID, MOD_NOREPEAT, VK_ESCAPE.into());
+                let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+                SetWindowPos(self.0, HWND_TOPMOST, 0, 0, 0, 0, flags);
+            },
         }
     }
 }
 
 impl Drop for OverlayWindow {
     fn drop(&mut self) {
-        unsafe { DestroyWindow(self.0) };
+        unsafe {
+            UnregisterHotKey(self.0, ESCAPE_HOTKEY_ID);
+            DestroyWindow(self.0);
+        }
         INPUTS.with_borrow_mut(VecDeque::clear);
     }
 }
@@ -320,6 +337,7 @@ unsafe extern "system" fn procedure(
         }
         WM_KEYDOWN if first as u16 == VK_ESCAPE && is_repeated(second) => return 0,
         WM_KEYDOWN => Input::KeyDown(first as u16),
+        WM_HOTKEY => Input::KeyDown(VK_ESCAPE),
         WM_CHAR => Input::Letter(first as u16),
         WM_PAINT => {
             unsafe { ValidateRect(window, null()) };
@@ -336,6 +354,8 @@ unsafe extern "system" fn procedure(
 
 #[cfg(test)]
 mod tests {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
+
     use super::*;
     use crate::editor::Purpose;
     use crate::geometry::Area;
@@ -462,11 +482,33 @@ mod tests {
     }
 
     #[test]
+    fn picking_leaves_the_focus_where_it_was_and_ends_by_escape() {
+        win::on_hidden_desktop("ScreenshotixFocusTest", || {
+            let game = win::create_window("ScreenshotixGame", Some(DefWindowProcW), 0, &BOUNDS);
+            let game = game.unwrap();
+            unsafe {
+                ShowWindow(game, SW_SHOW);
+                SetActiveWindow(game);
+            }
+            let window = OverlayWindow::new(&BOUNDS, Purpose::Pick).unwrap();
+            window.show(Purpose::Pick);
+            assert_eq!(unsafe { GetActiveWindow() }, game);
+            unsafe { procedure(window.0, WM_HOTKEY, 0, 0) };
+            let escape = INPUTS.with_borrow_mut(VecDeque::pop_back);
+            assert_eq!(escape, Some(Input::KeyDown(VK_ESCAPE)));
+            drop(window);
+            let window = OverlayWindow::new(&BOUNDS, Purpose::Edit).unwrap();
+            window.show(Purpose::Edit);
+            assert_eq!(unsafe { GetActiveWindow() }, window.0);
+        });
+    }
+
+    #[test]
     fn window_is_painted_before_it_closes() {
         win::on_hidden_desktop("ScreenshotixPaintTest", || {
             let mut editor = editor(Purpose::Edit);
             let graphics = Graphics::new().unwrap();
-            let window = OverlayWindow::new(&BOUNDS).unwrap();
+            let window = OverlayWindow::new(&BOUNDS, Purpose::Edit).unwrap();
             let mut session = Session {
                 window: window.0,
                 graphics: &graphics,
@@ -475,7 +517,7 @@ mod tests {
                 first_half: None,
                 is_changed: true,
             };
-            window.show();
+            window.show(Purpose::Edit);
             let mut surface = session.surface(&editor).unwrap();
             for input in selecting() {
                 session.handle(&mut editor, input);

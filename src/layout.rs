@@ -49,10 +49,10 @@ const MENU_ROW: f32 = 36.0;
 const MENU_PADDING: f32 = 6.0;
 const MENU_GAP: f32 = 6.0;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
-    Move,
     #[default]
+    Move,
     Arrow,
     Line,
     Pencil,

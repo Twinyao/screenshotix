@@ -52,7 +52,7 @@ Screenshots with an editor for Windows 10 and 11. One file, nothing to install.
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **All monitors** on one shot<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Long pages** that scroll by themselves<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Cursor** on the shot, if you need it<br>
-<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Game mode** saves the screen without the editor
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Quiet mode** for full-screen games, they stay open
 
 <br clear="all">
 
@@ -79,7 +79,7 @@ Screenshots with an editor for Windows 10 and 11. One file, nothing to install.
 #### <img src="docs/art/number-3.svg" align="absmiddle" width="42" alt=""> Find it later
 
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Film** with saved shots by days<br>
-<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Search** by window title, date or time: `chrome`, `yesterday 16:33`<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Search** by window title or date: `chrome`, `yesterday`<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Long shots** slowly scroll under the cursor<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Recycle Bin** keeps what you delete
 
@@ -115,7 +115,7 @@ A shot under the cursor comes closer.
 Take a shot from the window or with a hotkey.
 
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> Lives in the **tray**<br>
-<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Quiet mode** turns off the notifications about shots
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Quiet mode** takes shots without the editor and notifications
 
 <br clear="all"><br>
 
@@ -126,7 +126,7 @@ Take a shot from the window or with a hotkey.
 
 #### Your own hotkeys
 
-Click a hotkey and press new keys.
+Click a hotkey and press new keys, or remove it with the cross.
 
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Dark and light** theme<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **English and Russian**<br>
@@ -213,7 +213,7 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 <summary><b>History</b></summary>
 <br>
 
-- Saved shots lie on a film by days, with a search by name, date and time: `chrome`, `23.12`, `yesterday 16:33`.
+- Saved shots lie on a film by days, with a search by name and date: `chrome`, `23.12`, `yesterday`.
 - A shot under the cursor comes closer, and a long one slowly scrolls to its end.
 - A click opens the buttons to copy, edit, delete it or show it in the folder, a double click opens the editor.
 - A deleted shot goes to the Recycle Bin. If the disk has none, Windows asks before deleting it for good.
@@ -226,8 +226,8 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 
 - Left click opens the program, right click opens the menu.
 - A click on the notification about a saved shot opens the shot in the editor.
-- **Quiet mode** turns off the notifications about copied and saved shots. Errors and taken hotkeys are still shown.
-- **Game mode** saves the whole screen straight to the folder, without the editor.
+- **Quiet mode** saves a shot to the folder and copies it at once, without the editor and notifications. A region is selected right over a full-screen game, and the game is not minimized. Errors and taken hotkeys are still shown.
+- **Check for updates** asks GitHub about a new version. The program never does it by itself.
 
 </details>
 
@@ -235,7 +235,7 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 <summary><b>Settings</b></summary>
 <br>
 
-- Language, theme, start with Windows, format, what happens after a shot, first tool, cursor on the shot, hotkeys, folder and file name.
+- Language, theme, start with Windows, format, what happens after a shot, cursor on the shot, hotkeys, folder and file name.
 - In the file name `{name}` is replaced with the title of the window on the shot, `{date}` and `{time}` with the moment of saving.
 - Start with Windows is a task in the Task Scheduler, so Windows does not ask for permission at sign-in.
 - The interface is in Russian or English: as in Windows, or as chosen in the settings.

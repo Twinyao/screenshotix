@@ -420,9 +420,8 @@ fn by_days(shots: &[Shot], search: &str) -> Vec<Day> {
 }
 
 fn description(shot: &Shot, day: &str) -> String {
-    let moment = Moment::of(shot.changed);
-    let moment = moment.map(|moment| format!("{} {}", moment.date(), moment.clock()));
-    format!("{} {day} {}", shot.name, moment.unwrap_or_default())
+    let date = Moment::of(shot.changed).map(|moment| moment.date());
+    format!("{} {day} {}", shot.title, date.unwrap_or_default())
 }
 
 fn day_name(time: SystemTime) -> String {
@@ -447,6 +446,7 @@ mod tests {
         Shot {
             file: PathBuf::from(name),
             name: name.to_owned(),
+            title: name.to_owned(),
             changed: SystemTime::now() - ONE_DAY * days_ago,
         }
     }
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(names(" ЧЕК "), expected);
         assert_eq!(names(&format!("чек {}", texts.yesterday)), [yesterday]);
         assert_eq!(names(&old_moment.date()), std::slice::from_ref(&old_day));
-        assert!(names(&old_moment.clock()).contains(&old_day));
+        assert!(names(&old_moment.clock()).is_empty());
         assert!(names("нет такого").is_empty());
     }
 }

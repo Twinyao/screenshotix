@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
-use std::thread;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -10,7 +9,8 @@ use eframe::egui::{
 use screenshotix::agent::{self, Request};
 use screenshotix::hotkey::{Hotkey, known_keys};
 use screenshotix::library::{self, Moment};
-use screenshotix::settings::{AfterShot, FirstTool, Format, Mode, Settings, Theme};
+use screenshotix::pages::Page;
+use screenshotix::settings::{AfterShot, Format, Mode, Settings, Theme};
 use screenshotix::texts::{Language, Texts};
 use screenshotix::{NAME, autostart, win};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
@@ -24,11 +24,14 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 
+use crate::about::About;
+use crate::background;
 use crate::style::{Colors, DETAIL_SIZE, ERROR, LARGE_SIZE, regular};
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Field, FieldClick, Look};
 
 const MARGIN: f32 = 28.0;
 const ROW_HEIGHT: f32 = 56.0;
+const HINT_GAP: f32 = 9.0;
 const RECORDING_LIMIT: Duration = Duration::from_secs(12);
 const RECORDING_POLL: Duration = Duration::from_millis(20);
 
@@ -37,9 +40,15 @@ enum Tab {
     General,
     Shots,
     Hotkeys,
+    About,
 }
 
-const TABS: [Tab; 3] = [Tab::General, Tab::Shots, Tab::Hotkeys];
+#[derive(Clone, Copy)]
+enum Note<'a> {
+    None,
+    Detail(&'a str),
+    Hint(&'a str),
+}
 
 struct Recording {
     mode: Mode,
@@ -53,18 +62,31 @@ pub struct Preferences {
     is_reload_pending: bool,
     is_autostart: bool,
     folder_choice: Option<Receiver<Option<PathBuf>>>,
+    about: About,
     error: Option<String>,
 }
 
 impl Preferences {
-    pub fn new() -> Self {
+    pub fn new(context: &Context) -> Self {
         Self {
             tab: Tab::General,
             recording: None,
             is_reload_pending: false,
             is_autostart: autostart::is_enabled(),
             folder_choice: None,
+            about: About::new(context),
             error: None,
+        }
+    }
+
+    pub fn open(&mut self, page: Page, context: &Context) {
+        self.tab = match page {
+            Page::About | Page::Updates => Tab::About,
+            _ if self.tab == Tab::About => Tab::General,
+            _ => self.tab,
+        };
+        if page == Page::Updates {
+            self.about.check_for_updates(context);
         }
     }
 
@@ -94,7 +116,13 @@ impl Preferences {
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                for (tab, title) in TABS.into_iter().zip(texts.tabs) {
+                let [general, shots, hotkeys] = texts.tabs;
+                for (tab, title) in [
+                    (Tab::General, general),
+                    (Tab::Shots, shots),
+                    (Tab::Hotkeys, hotkeys),
+                    (Tab::About, texts.about),
+                ] {
                     let look = if tab == self.tab {
                         Look::Chosen
                     } else {
@@ -113,6 +141,7 @@ impl Preferences {
                     Tab::General => self.show_general(ui, settings),
                     Tab::Shots => self.show_shots(ui, settings),
                     Tab::Hotkeys => self.show_hotkeys(ui, settings),
+                    Tab::About => self.about.show(ui),
                 }
                 if let Some(error) = &self.error {
                     ui.add_space(12.0);
@@ -144,11 +173,16 @@ impl Preferences {
             [Theme::System, Theme::Light, Theme::Dark],
             texts.themes,
         );
-        let is_clicked = switch_row(ui, texts.autostart, self.is_autostart);
+        let is_clicked = switch_row(ui, texts.autostart, Note::None, self.is_autostart);
         if is_clicked {
             let result = autostart::set(!self.is_autostart);
             self.error = result.err().map(|error| error.to_string());
             self.is_autostart = autostart::is_enabled();
+        }
+        let hint = Note::Hint(texts.quiet_mode_hint);
+        if switch_row(ui, texts.quiet_mode, hint, settings.is_quiet) {
+            self.change(settings, |settings| settings.is_quiet = !settings.is_quiet);
+            self.is_reload_pending = true;
         }
     }
 
@@ -171,15 +205,8 @@ impl Preferences {
             texts.after_shot_choices,
         );
         self.show_saving(ui, settings);
-        self.show_choice(
-            ui,
-            settings,
-            texts.first_tool,
-            |settings| &mut settings.first_tool,
-            [FirstTool::Arrow, FirstTool::Move, FirstTool::Last],
-            texts.first_tool_choices,
-        );
-        let is_clicked = switch_row(ui, texts.show_cursor, settings.is_cursor_shown);
+        let is_shown = settings.is_cursor_shown;
+        let is_clicked = switch_row(ui, texts.show_cursor, Note::None, is_shown);
         if is_clicked {
             self.change(settings, |settings| {
                 settings.is_cursor_shown = !settings.is_cursor_shown;
@@ -204,7 +231,7 @@ impl Preferences {
     fn show_saving(&mut self, ui: &mut Ui, settings: &mut Settings) {
         let texts = Texts::current();
         let folder = settings.folder.display().to_string();
-        let is_clicked = row(ui, texts.shots_folder, Some(&folder), |ui| {
+        let is_clicked = row(ui, texts.shots_folder, Note::Detail(&folder), |ui| {
             widgets::button(ui, texts.change, Look::Usual).clicked()
         });
         if is_clicked && self.folder_choice.is_none() {
@@ -217,7 +244,7 @@ impl Preferences {
             settings.format.extension()
         );
         let mut template = settings.file_name.clone();
-        let is_changed = row(ui, texts.file_name, Some(&example), |ui| {
+        let is_changed = row(ui, texts.file_name, Note::Detail(&example), |ui| {
             let field = TextEdit::singleline(&mut template)
                 .desired_width(230.0)
                 .align(Align2::LEFT_CENTER)
@@ -229,25 +256,28 @@ impl Preferences {
         }
     }
 
-    fn show_hotkeys(&mut self, ui: &mut Ui, settings: &Settings) {
+    fn show_hotkeys(&mut self, ui: &mut Ui, settings: &mut Settings) {
         let texts = Texts::current();
         for mode in Mode::ALL {
             let recorded = self.recording.as_ref().map(|recording| recording.mode);
             let is_recorded = recorded == Some(mode);
-            let (text, look) = if is_recorded {
-                (texts.press_keys.to_owned(), Look::Main)
-            } else {
-                (settings.hotkeys.get(mode).to_string(), Look::Usual)
+            let hotkey = settings.hotkeys.get(mode).filter(|_| !is_recorded);
+            let field = match hotkey {
+                Some(hotkey) => Field::Filled(hotkey.to_string()),
+                None if is_recorded => Field::Active(texts.press_keys),
+                None => Field::Empty(texts.no_hotkey),
             };
-            let is_clicked = row(ui, texts.modes[mode as usize], None, |ui| {
-                let response = widgets::button(ui, &text, look);
-                if response.clicked() {
-                    response.surrender_focus();
-                }
-                response.clicked()
+            let click = row(ui, texts.modes[mode as usize], Note::None, |ui| {
+                widgets::field(ui, &field)
             });
-            if is_clicked && !is_recorded {
-                self.start_recording(mode);
+            match click {
+                Some(FieldClick::Cross) => {
+                    self.stop_recording();
+                    self.change(settings, |settings| settings.hotkeys.set(mode, None));
+                    self.is_reload_pending = true;
+                }
+                Some(FieldClick::Field) if !is_recorded => self.start_recording(mode),
+                _ => {}
             }
         }
     }
@@ -330,7 +360,9 @@ impl Preferences {
             self.error = Some(format!("{hotkey}: {problem}"));
             return;
         }
-        self.change(settings, |settings| settings.hotkeys.set(mode, hotkey));
+        self.change(settings, |settings| {
+            settings.hotkeys.set(mode, Some(hotkey));
+        });
     }
 
     fn reload_agent(&mut self, context: &Context) {
@@ -346,12 +378,7 @@ impl Preferences {
     }
 }
 
-fn row<T>(
-    ui: &mut Ui,
-    title: &str,
-    detail: Option<&str>,
-    add_control: impl FnOnce(&mut Ui) -> T,
-) -> T {
+fn row<T>(ui: &mut Ui, title: &str, note: Note<'_>, add_control: impl FnOnce(&mut Ui) -> T) -> T {
     let colors = Colors::of(ui);
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
     let layout = Layout::right_to_left(Align::Center);
@@ -362,12 +389,23 @@ fn row<T>(
         pos2(place.min_rect().left() - 14.0, area.bottom()),
     );
     let mut place = ui.new_child(UiBuilder::new().max_rect(words));
-    let height = if detail.is_some() { 40.0 } else { 20.0 };
+    let height = if matches!(note, Note::Detail(_)) {
+        40.0
+    } else {
+        20.0
+    };
     place.add_space((ROW_HEIGHT - height) / 2.0);
-    place.label(RichText::new(title).font(regular(LARGE_SIZE)));
-    if let Some(detail) = detail {
-        let detail = RichText::new(detail).font(regular(DETAIL_SIZE));
-        place.add(Label::new(detail.color(colors.soft)).truncate());
+    let title = place.label(RichText::new(title).font(regular(LARGE_SIZE)));
+    match note {
+        Note::None => {}
+        Note::Detail(text) => {
+            let text = RichText::new(text).font(regular(DETAIL_SIZE));
+            place.add(Label::new(text.color(colors.soft)).truncate());
+        }
+        Note::Hint(text) => {
+            let left = title.rect.right_center() + vec2(HINT_GAP, 0.0);
+            widgets::hint(&mut place, left, text);
+        }
     }
     let line = Stroke::new(1.0, colors.line);
     ui.painter().hline(area.x_range(), area.bottom(), line);
@@ -383,7 +421,7 @@ fn choice_row<T: Copy + PartialEq, const COUNT: usize>(
 ) -> Option<T> {
     let mut chosen = current;
     let index = values.iter().position(|value| *value == current);
-    row(ui, title, None, |ui| {
+    row(ui, title, Note::None, |ui| {
         ComboBox::from_id_salt(title)
             .selected_text(index.map_or("", |index| names[index]))
             .show_ui(ui, |ui| {
@@ -395,19 +433,15 @@ fn choice_row<T: Copy + PartialEq, const COUNT: usize>(
     (chosen != current).then_some(chosen)
 }
 
-fn switch_row(ui: &mut Ui, title: &str, is_on: bool) -> bool {
-    row(ui, title, None, |ui| widgets::switch(ui, is_on).clicked())
+fn switch_row(ui: &mut Ui, title: &str, note: Note<'_>, is_on: bool) -> bool {
+    row(ui, title, note, |ui| widgets::switch(ui, is_on).clicked())
 }
 
 fn choose_folder(current: PathBuf, context: &Context) -> Receiver<Option<PathBuf>> {
-    let (sender, receiver) = channel();
-    let context = context.clone();
-    thread::spawn(move || {
+    background::run(context, move || {
         win::start_com();
-        let _ = sender.send(ask_for_folder(&current).ok());
-        context.request_repaint();
-    });
-    receiver
+        ask_for_folder(&current).ok()
+    })
 }
 
 fn ask_for_folder(current: &Path) -> Result<PathBuf> {

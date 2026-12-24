@@ -10,6 +10,7 @@ use crate::win;
 const LISTENER_CLASS: &str = "ScreenshotixPages";
 const OPEN_REQUEST: u32 = WM_APP + 1;
 const CLOSE_REQUEST: u32 = WM_APP + 2;
+const RELOAD_REQUEST: u32 = WM_APP + 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -17,14 +18,16 @@ pub enum Page {
     History,
     Settings,
     About,
+    Updates,
 }
 
 impl Page {
-    const ALL: [(Self, &'static str); 4] = [
+    const ALL: [(Self, &'static str); 5] = [
         (Self::Capture, "capture"),
         (Self::History, "history"),
         (Self::Settings, "settings"),
         (Self::About, "about"),
+        (Self::Updates, "updates"),
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -43,12 +46,14 @@ impl Page {
 pub enum Request {
     Open(Page),
     Close,
+    Reload,
 }
 
 pub fn send(request: Request) -> bool {
     let (message, detail) = match request {
         Request::Open(page) => (OPEN_REQUEST, page as usize),
         Request::Close => (CLOSE_REQUEST, 0),
+        Request::Reload => (RELOAD_REQUEST, 0),
     };
     win::post(LISTENER_CLASS, message, detail)
 }
@@ -65,6 +70,7 @@ pub fn listen(on_request: impl Fn(Request) + Send + 'static) {
                     .get(message.wParam)
                     .map(|(page, _)| Request::Open(*page)),
                 CLOSE_REQUEST => Some(Request::Close),
+                RELOAD_REQUEST => Some(Request::Reload),
                 _ => None,
             };
             if let Some(request) = request {

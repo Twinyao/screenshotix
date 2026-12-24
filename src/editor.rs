@@ -126,7 +126,7 @@ pub struct Editor {
     pub is_palette_open: bool,
     pub is_menu_open: bool,
     pub hovered: Option<Button>,
-    purpose: Purpose,
+    pub purpose: Purpose,
     is_file: bool,
     screens: Vec<Screen>,
     chosen: Option<usize>,

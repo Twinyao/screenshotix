@@ -360,6 +360,16 @@ fn corner_and_side_change_the_selection() {
 }
 
 #[test]
+fn editor_starts_with_the_move_tool() {
+    let mut editor = selected();
+    drag(&mut editor, (200.0, 200.0), (250.0, 230.0));
+    assert_eq!(
+        editor.selection,
+        Some(Area::sized(150.0, 130.0, 300.0, 300.0))
+    );
+}
+
+#[test]
 fn move_tool_keeps_the_selection_on_the_picture() {
     let mut editor = selected();
     click(&mut editor, Button::Tool(Tool::Move));
@@ -498,6 +508,7 @@ fn drawing_and_undo_change_the_shapes() {
 #[test]
 fn new_selection_starts_outside_only_without_shapes() {
     let mut editor = selected();
+    editor.take_tool(Tool::Arrow);
     drag(&mut editor, (900.0, 50.0), (1000.0, 90.0));
     assert_eq!(
         editor.selection,

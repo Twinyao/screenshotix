@@ -96,6 +96,7 @@ impl From<&SYSTEMTIME> for Moment {
 pub struct Shot {
     pub file: PathBuf,
     pub name: String,
+    pub title: String,
     pub changed: SystemTime,
 }
 
@@ -169,6 +170,20 @@ pub fn save_edited(picture: &Picture, file: &Path, format: Format) -> io::Result
     create(folder, &name, format, &bytes)
 }
 
+fn without_time(name: &str) -> String {
+    let words: Vec<&str> = name.split(' ').filter(|word| !is_time(word)).collect();
+    let title = words.join(" ");
+    let title = title.trim_matches(SEPARATORS);
+    let title = if title.is_empty() { name } else { title };
+    title.to_owned()
+}
+
+fn is_time(word: &str) -> bool {
+    let is_number =
+        |part: &str| part.len() == 2 && part.bytes().all(|digit| digit.is_ascii_digit());
+    word.split('-').count() == 3 && word.split('-').all(is_number)
+}
+
 fn shortened(name: &str, room: usize) -> &str {
     let mut length = 0;
     let end = name.char_indices().find(|(_, symbol)| {
@@ -211,8 +226,10 @@ pub fn shots(folder: &Path) -> Vec<Shot> {
             let file = entry.path();
             Format::of(&file)?;
             let details = entry.metadata().ok().filter(fs::Metadata::is_file)?;
+            let name = file.file_stem()?.to_string_lossy().into_owned();
             Some(Shot {
-                name: file.file_stem()?.to_string_lossy().into_owned(),
+                title: without_time(&name),
+                name,
                 changed: details.modified().ok()?,
                 file,
             })
@@ -284,6 +301,20 @@ mod tests {
             (" .. ", FALLBACK_NAME),
         ] {
             assert_eq!(file_name(template, "Почта", &MOMENT), expected);
+        }
+    }
+
+    #[test]
+    fn title_of_the_shot_goes_without_the_time() {
+        for (template, expected) in [
+            ("{имя} - {дата} - {время}", "Почта - 03.12.2026"),
+            ("{время} {имя}", "Почта"),
+            ("{имя} {время} {дата}", "Почта 03.12.2026"),
+            ("{время}", "04-05-06"),
+            ("Отчёт 2026-12-03", "Отчёт 2026-12-03"),
+        ] {
+            let name = file_name(template, "Почта", &MOMENT);
+            assert_eq!(without_time(&name), expected);
         }
     }
 

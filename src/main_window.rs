@@ -3,14 +3,13 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 
 use eframe::egui::{
-    self, ColorImage, Event, FullOutput, IconData, Id, Key, Modal, OutputCommand, RawInput, Rect,
-    RichText, TextureHandle, TextureOptions, ThemePreference, Ui, UiBuilder, Vec2, ViewportBuilder,
-    ViewportCommand, pos2, vec2,
+    self, Event, FullOutput, IconData, Key, OutputCommand, RawInput, Rect, ThemePreference, Ui,
+    UiBuilder, Vec2, ViewportBuilder, ViewportCommand, pos2, vec2,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use screenshotix::agent::{self, Request};
 use screenshotix::icons::Icon;
-use screenshotix::launch::{self, Launch};
+use screenshotix::launch::Launch;
 use screenshotix::pages::{self, Page};
 use screenshotix::settings::{Mode, Settings, Theme};
 use screenshotix::texts::Texts;
@@ -19,15 +18,11 @@ use windows_sys::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE;
 
 use crate::history::History;
 use crate::preferences::Preferences;
-use crate::style::{self, Colors, TITLE_SIZE, bold};
+use crate::style::{self, Colors};
 use crate::{film, widgets};
 
 const LOGO: &[u8] = include_bytes!("../assets/screenshotix.ico");
 const SMALL_LOGO: u32 = 4;
-const LARGE_LOGO: u32 = 5;
-const LICENSE: &str = "GPL-3.0";
-const AUTHOR: &str = "Twinyao";
-const AUTHOR_PAGE: &str = "https://github.com/Twinyao";
 const WINDOW_SIZE: [f32; 2] = [1010.0, 610.0];
 const SMALLEST_SIZE: [f32; 2] = [760.0, 480.0];
 const NAVIGATION_WIDTH: f32 = 150.0;
@@ -47,11 +42,9 @@ const CAPTURE_ROWS: [&[(Mode, Icon)]; 2] = [
 
 struct MainWindow {
     page: Page,
-    is_about_open: bool,
     settings: Settings,
     history: History,
     preferences: Preferences,
-    logo: Option<TextureHandle>,
     requests: Receiver<pages::Request>,
     title_theme: Option<egui::Theme>,
     was_focused: bool,
@@ -102,36 +95,31 @@ impl MainWindow {
         style::dress(context);
         start_agent_if_missing();
         let settings = Settings::load(&Settings::file());
-        let logo = codec::icon(LOGO, LARGE_LOGO).ok().map(|(side, pixels)| {
-            let size = [side as usize; 2];
-            let image = ColorImage::from_rgba_unmultiplied(size, &pixels);
-            context.load_texture("logo", image, TextureOptions::LINEAR)
-        });
         let mut window = Self {
             page: Page::Capture,
-            is_about_open: false,
             history: History::new(context),
-            preferences: Preferences::new(),
+            preferences: Preferences::new(context),
             settings,
-            logo,
             requests,
             title_theme: None,
             was_focused: true,
         };
-        window.open(page);
+        window.open(page, context);
         window.apply_theme(context);
         window
     }
 
-    fn open(&mut self, page: Page) {
-        self.is_about_open = page == Page::About;
-        if page == Page::About || page == self.page {
-            return;
-        }
-        if self.page == Page::Settings {
+    fn open(&mut self, page: Page, context: &egui::Context) {
+        if self.page == Page::Settings && page != Page::Settings {
             self.preferences.stop_recording();
         }
-        self.page = page;
+        self.page = match page {
+            Page::Capture | Page::History => page,
+            Page::Settings | Page::About | Page::Updates => {
+                self.preferences.open(page, context);
+                Page::Settings
+            }
+        };
     }
 
     fn apply_theme(&self, context: &egui::Context) {
@@ -146,11 +134,12 @@ impl MainWindow {
         while let Ok(request) = self.requests.try_recv() {
             match request {
                 pages::Request::Open(page) => {
-                    self.open(page);
+                    self.open(page, context);
                     context.send_viewport_cmd(ViewportCommand::Minimized(false));
                     context.send_viewport_cmd(ViewportCommand::Focus);
                 }
                 pages::Request::Close => context.send_viewport_cmd(ViewportCommand::Close),
+                pages::Request::Reload => self.settings = Settings::load(&Settings::file()),
             }
         }
     }
@@ -190,7 +179,7 @@ impl MainWindow {
         ] {
             let cell = Rect::from_min_size(corner, NAVIGATION_CELL);
             if widgets::cell(ui, cell, icon, title, None).clicked() {
-                self.open(page);
+                self.open(page, ui.ctx());
             }
             if page == self.page {
                 widgets::paint_ring(ui, cell.expand2(vec2(1.0, 2.0)));
@@ -224,39 +213,12 @@ impl MainWindow {
 
     fn show_mode(&self, ui: &mut Ui, cell: Rect, mode: Mode, icon: Icon) {
         let title = Texts::current().modes[mode as usize];
-        let hotkey = self.settings.hotkeys.get(mode).to_string();
+        let hotkey = self.settings.hotkeys.get(mode);
+        let hotkey = hotkey.map_or(String::new(), |hotkey| hotkey.to_string());
         let is_clicked = widgets::cell(ui, cell, icon, title, Some(&hotkey)).clicked();
         if is_clicked && agent::send(Request::Shoot(mode)) {
             ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true));
         }
-    }
-
-    fn show_about(&mut self, ui: &Ui) {
-        let frame = egui::Frame::popup(ui.style())
-            .inner_margin(28.0)
-            .corner_radius(12.0);
-        let modal = Modal::new(Id::unique("about"))
-            .frame(frame)
-            .show(ui.ctx(), |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.set_width(220.0);
-                    if let Some(logo) = &self.logo {
-                        ui.image((logo.id(), vec2(96.0, 96.0)));
-                    }
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(NAME).font(bold(TITLE_SIZE)));
-                    let version = env!("CARGO_PKG_VERSION");
-                    let texts = Texts::current();
-                    let text = format!("{} {version} · {LICENSE}", texts.version);
-                    ui.label(RichText::new(text).color(Colors::of(ui).soft));
-                    if widgets::link(ui, texts.author, AUTHOR).clicked()
-                        && let Err(error) = launch::open_page(AUTHOR_PAGE)
-                    {
-                        win::show_error(&error);
-                    }
-                });
-            });
-        self.is_about_open = !modal.should_close();
     }
 }
 
@@ -279,11 +241,8 @@ impl eframe::App for MainWindow {
         ui.scope_builder(UiBuilder::new().max_rect(content), |ui| match self.page {
             Page::History => self.history.show(ui, content, &self.settings.folder),
             Page::Settings => self.preferences.show(ui, content, &mut self.settings),
-            Page::Capture | Page::About => self.show_capture(ui, content),
+            _ => self.show_capture(ui, content),
         });
-        if self.is_about_open {
-            self.show_about(ui);
-        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

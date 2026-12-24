@@ -27,6 +27,7 @@ pub mod settings;
 mod shapes;
 pub mod texts;
 mod tray;
+pub mod update;
 pub mod win;
 
 pub const NAME: &str = "Screenshotix";

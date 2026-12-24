@@ -137,10 +137,7 @@ impl Agent {
             }
             Event::MenuRequested(point) => self.show_menu(point),
             Event::PageRequested(page) => self.open_page(page),
-            Event::QuietSwitched => self.change(|settings| settings.is_quiet = !settings.is_quiet),
-            Event::GamingSwitched => {
-                self.change(|settings| settings.is_gaming = !settings.is_gaming);
-            }
+            Event::QuietSwitched => self.switch_quiet(),
             Event::NotificationClicked => self.edit_notified_file(),
             Event::TaskbarCreated => self.show_tray(),
             Event::SettingsChanged | Event::TimerElapsed(PAUSE_TIMER) => self.reload(),
@@ -166,7 +163,8 @@ impl Agent {
             Source::Window => WINDOW_FADE,
         };
         let work = move || session::take(mode, pause);
-        if self.settings.is_gaming {
+        let is_instant = !matches!(mode, Mode::Region | Mode::Scrolling);
+        if self.settings.is_quiet && is_instant && !self.is_busy() {
             self.spawn(work);
         } else {
             self.start(work);
@@ -174,10 +172,13 @@ impl Agent {
     }
 
     fn start(&mut self, work: impl FnOnce() -> Outcome + Send + 'static) {
-        let is_busy = self.work.as_ref().is_some_and(|work| !work.is_finished());
-        if !is_busy {
+        if !self.is_busy() {
             self.work = Some(self.spawn(work));
         }
+    }
+
+    fn is_busy(&self) -> bool {
+        self.work.as_ref().is_some_and(|work| !work.is_finished())
     }
 
     fn spawn(&self, work: impl FnOnce() -> Outcome + Send + 'static) -> JoinHandle<()> {
@@ -216,10 +217,9 @@ impl Agent {
     fn show_menu(&self, point: POINT) {
         let texts = Texts::current();
         let shot = |title: &str, mode| {
-            Item::Action(
-                format!("{title}\t{}", self.settings.hotkeys.get(mode)),
-                Event::ShotRequested(mode, Source::Menu),
-            )
+            let hotkey = self.settings.hotkeys.get(mode);
+            let title = hotkey.map_or(title.to_owned(), |hotkey| format!("{title}\t{hotkey}"));
+            Item::Action(title, Event::ShotRequested(mode, Source::Menu))
         };
         let page = |title: &str, page| Item::Action(title.to_owned(), Event::PageRequested(page));
         let items = [
@@ -232,13 +232,9 @@ impl Agent {
                 self.settings.is_quiet,
                 Event::QuietSwitched,
             ),
-            Item::Switch(
-                texts.game_mode.to_owned(),
-                self.settings.is_gaming,
-                Event::GamingSwitched,
-            ),
             page(texts.settings, Page::Settings),
             page(texts.about, Page::About),
+            page(texts.check_for_updates, Page::Updates),
             Item::Separator,
             Item::Action(texts.exit.to_owned(), Event::QuitRequested),
         ];
@@ -248,9 +244,13 @@ impl Agent {
         }
     }
 
-    fn change(&mut self, change: impl FnOnce(&mut Settings)) {
-        match Settings::update(&Settings::file(), change) {
-            Ok(settings) => self.settings = settings,
+    fn switch_quiet(&mut self) {
+        let switch = |settings: &mut Settings| settings.is_quiet = !settings.is_quiet;
+        match Settings::update(&Settings::file(), switch) {
+            Ok(settings) => {
+                self.settings = settings;
+                pages::send(pages::Request::Reload);
+            }
             Err(error) => self.complain(&error),
         }
     }
@@ -291,8 +291,7 @@ impl Agent {
     fn register_hotkeys(&mut self) {
         let taken: Vec<Hotkey> = (0..)
             .zip(Mode::ALL.map(|mode| self.settings.hotkeys.get(mode)))
-            .filter(|(id, hotkey)| !register(self.window, *id, *hotkey))
-            .map(|(_, hotkey)| hotkey)
+            .filter_map(|(id, hotkey)| hotkey.filter(|hotkey| !register(self.window, id, *hotkey)))
             .collect();
         let known = mem::replace(&mut self.taken_hotkeys, taken);
         if self.taken_hotkeys == known || self.taken_hotkeys.is_empty() {
@@ -456,7 +455,7 @@ mod tests {
             let hotkey: Hotkey = "Ctrl+Alt+Shift+Win+F24".parse().unwrap();
             assert!(register(rival.unwrap(), 0, hotkey));
             for mode in Mode::ALL {
-                agent.settings.hotkeys.set(mode, hotkey);
+                agent.settings.hotkeys.set(mode, Some(hotkey));
             }
             for is_first in [true, false] {
                 agent.notified_file = Some(PathBuf::from("shot.png"));

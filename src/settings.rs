@@ -7,7 +7,6 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_
 
 use crate::color::Color;
 use crate::hotkey::Hotkey;
-use crate::layout::Tool;
 use crate::shapes::Pen;
 use crate::texts::{Language, Texts};
 use crate::{NAME, files};
@@ -61,13 +60,6 @@ pub enum AfterShot {
     Save,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum FirstTool {
-    Arrow,
-    Move,
-    Last,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Region,
@@ -90,27 +82,27 @@ impl Mode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hotkeys {
-    region: Hotkey,
-    window: Hotkey,
-    screen: Hotkey,
-    all_screens: Hotkey,
-    scrolling: Hotkey,
+    region: Option<Hotkey>,
+    window: Option<Hotkey>,
+    screen: Option<Hotkey>,
+    all_screens: Option<Hotkey>,
+    scrolling: Option<Hotkey>,
 }
 
 impl Default for Hotkeys {
     fn default() -> Self {
         Self {
-            region: Hotkey::print_screen(0),
-            window: Hotkey::print_screen(MOD_ALT),
-            screen: Hotkey::print_screen(MOD_SHIFT),
-            all_screens: Hotkey::print_screen(MOD_CONTROL),
-            scrolling: Hotkey::print_screen(MOD_CONTROL | MOD_ALT),
+            region: Some(Hotkey::print_screen(0)),
+            window: Some(Hotkey::print_screen(MOD_ALT)),
+            screen: Some(Hotkey::print_screen(MOD_SHIFT)),
+            all_screens: Some(Hotkey::print_screen(MOD_CONTROL)),
+            scrolling: Some(Hotkey::print_screen(MOD_CONTROL | MOD_ALT)),
         }
     }
 }
 
 impl Hotkeys {
-    pub const fn get(&self, mode: Mode) -> Hotkey {
+    pub const fn get(&self, mode: Mode) -> Option<Hotkey> {
         match mode {
             Mode::Region => self.region,
             Mode::Window => self.window,
@@ -120,7 +112,7 @@ impl Hotkeys {
         }
     }
 
-    pub const fn set(&mut self, mode: Mode, hotkey: Hotkey) {
+    pub const fn set(&mut self, mode: Mode, hotkey: Option<Hotkey>) {
         let place = match mode {
             Mode::Region => &mut self.region,
             Mode::Window => &mut self.window,
@@ -132,7 +124,9 @@ impl Hotkeys {
     }
 
     pub fn owner(&self, hotkey: Hotkey) -> Option<Mode> {
-        Mode::ALL.into_iter().find(|mode| self.get(*mode) == hotkey)
+        Mode::ALL
+            .into_iter()
+            .find(|mode| self.get(*mode) == Some(hotkey))
     }
 }
 
@@ -143,14 +137,11 @@ pub struct Settings {
     pub theme: Theme,
     pub format: Format,
     pub after_shot: AfterShot,
-    pub first_tool: FirstTool,
-    pub last_tool: Tool,
     #[serde(flatten)]
     pub pen: Pen,
     pub recent_colors: Vec<Color>,
     pub is_cursor_shown: bool,
     pub is_quiet: bool,
-    pub is_gaming: bool,
     pub hotkeys: Hotkeys,
     pub folder: PathBuf,
     pub file_name: String,
@@ -163,13 +154,10 @@ impl Default for Settings {
             theme: Theme::System,
             format: Format::Png,
             after_shot: AfterShot::Edit,
-            first_tool: FirstTool::Arrow,
-            last_tool: Tool::Arrow,
             pen: Pen::default(),
             recent_colors: Vec::new(),
             is_cursor_shown: false,
             is_quiet: false,
-            is_gaming: false,
             hotkeys: Hotkeys::default(),
             folder: dirs::picture_dir()
                 .or_else(dirs::home_dir)
@@ -231,12 +219,8 @@ impl Settings {
         }
     }
 
-    pub const fn starting_tool(&self) -> Tool {
-        match self.first_tool {
-            FirstTool::Arrow => Tool::Arrow,
-            FirstTool::Move => Tool::Move,
-            FirstTool::Last => self.last_tool,
-        }
+    pub fn opens_editor(&self) -> bool {
+        self.after_shot == AfterShot::Edit && !self.is_quiet
     }
 }
 
@@ -259,11 +243,12 @@ mod tests {
 
         fs::write(
             &file,
-            r#"{"hotkeys":{"region":"F9"},"thickness":900,"unknown":1}"#,
+            r#"{"hotkeys":{"region":"F9","screen":null},"thickness":900,"unknown":1}"#,
         )
         .unwrap();
         let partial = Settings::load(&file);
-        assert_eq!(partial.hotkeys.region.to_string(), "F9");
+        assert_eq!(partial.hotkeys.region, "F9".parse().ok());
+        assert_eq!(partial.hotkeys.screen, None);
         assert_eq!(partial.hotkeys.window, Hotkeys::default().window);
         assert_eq!(partial.pen.thickness, Pen::THICKEST);
         assert_eq!(partial.pen.color, Pen::default().color);
@@ -305,10 +290,18 @@ mod tests {
     }
 
     #[test]
+    fn quiet_mode_never_opens_the_editor() {
+        let mut settings = Settings::default();
+        assert!(settings.opens_editor());
+        settings.is_quiet = true;
+        assert!(!settings.opens_editor());
+    }
+
+    #[test]
     fn default_hotkeys_differ() {
         let hotkeys = Hotkeys::default();
         for mode in Mode::ALL {
-            assert_eq!(hotkeys.owner(hotkeys.get(mode)), Some(mode));
+            assert_eq!(hotkeys.owner(hotkeys.get(mode).unwrap()), Some(mode));
         }
     }
 }

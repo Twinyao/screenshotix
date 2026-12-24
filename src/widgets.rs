@@ -6,8 +6,8 @@ use screenshotix::geometry::{Area, Point};
 use screenshotix::icons::{self, Icon};
 
 use crate::style::{
-    BLACK, Colors, DETAIL_SIZE, OUTLINE, RING, TEXT_SIZE, TITLE_SIZE, YELLOW, YELLOW_HOVERED, bold,
-    regular,
+    BLACK, Colors, DETAIL_SIZE, LARGE_SIZE, OUTLINE, RING, TEXT_SIZE, TITLE_SIZE, YELLOW,
+    YELLOW_HOVERED, bold, regular,
 };
 
 const BUTTON_HEIGHT: f32 = 36.0;
@@ -18,13 +18,30 @@ const SWITCH_RADIUS: f32 = 6.0;
 const KNOB: Vec2 = vec2(19.0, 18.0);
 const KNOB_GAP: f32 = 4.0;
 const TITLE_CENTER: f32 = 30.0;
-const LINK_GAP: f32 = 5.0;
+const FIELD: Vec2 = vec2(230.0, 36.0);
+const FIELD_PADDING: f32 = 12.0;
+const CROSS_SIZE: f32 = 18.0;
+const CROSS_ARM: f32 = 3.5;
+const HINT_SIZE: f32 = 20.0;
+const HINT_WIDTH: f32 = 310.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Look {
     Usual,
     Chosen,
     Main,
+}
+
+pub enum Field {
+    Empty(&'static str),
+    Filled(String),
+    Active(&'static str),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FieldClick {
+    Field,
+    Cross,
 }
 
 pub fn cell(ui: &mut Ui, area: Rect, icon: Icon, title: &str, detail: Option<&str>) -> Response {
@@ -78,6 +95,56 @@ pub fn button(ui: &mut Ui, title: &str, look: Look) -> Response {
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+pub fn field(ui: &mut Ui, field: &Field) -> Option<FieldClick> {
+    let colors = Colors::of(ui);
+    let (area, response) = ui.allocate_exact_size(FIELD, Sense::click());
+    let (text, plate, ink) = match field {
+        Field::Empty(text) => (*text, colors.panel, colors.soft),
+        Field::Filled(text) => (text.as_str(), colors.panel, colors.ink),
+        Field::Active(text) => (*text, YELLOW, BLACK),
+    };
+    let edge = if is_hot(&response) {
+        colors.soft
+    } else {
+        colors.line
+    };
+    ui.painter().rect_filled(area, BUTTON_RADIUS, plate);
+    paint_edge(ui, area, BUTTON_RADIUS, edge);
+    let left = area.left_center() + vec2(FIELD_PADDING, 0.0);
+    ui.painter()
+        .text(left, Align2::LEFT_CENTER, text, regular(TEXT_SIZE), ink);
+    let is_cleared = matches!(field, Field::Filled(_)) && cross(ui, &response).clicked();
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    if is_cleared {
+        return Some(FieldClick::Cross);
+    }
+    if response.clicked() {
+        response.surrender_focus();
+        return Some(FieldClick::Field);
+    }
+    None
+}
+
+fn cross(ui: &Ui, field: &Response) -> Response {
+    let center = field.rect.right_center() - vec2(FIELD_PADDING + CROSS_SIZE / 2.0, 0.0);
+    let area = Rect::from_center_size(center, Vec2::splat(CROSS_SIZE));
+    let response = ui.interact(area, field.id.with("cross"), Sense::click());
+    let colors = Colors::of(ui);
+    let plate = if is_hot(&response) {
+        colors.soft
+    } else {
+        colors.switch
+    };
+    ui.painter().rect_filled(area, 5.0, plate);
+    let stroke = Stroke::new(2.0, colors.panel);
+    for side in [-1.0, 1.0] {
+        let arm = vec2(CROSS_ARM, CROSS_ARM * side);
+        ui.painter()
+            .line_segment([center - arm, center + arm], stroke);
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 pub fn switch(ui: &mut Ui, is_on: bool) -> Response {
     let (area, response) = ui.allocate_exact_size(SWITCH, Sense::click());
     let (plate, knob) = if is_on {
@@ -97,27 +164,38 @@ pub fn switch(ui: &mut Ui, is_on: bool) -> Response {
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-pub fn link(ui: &mut Ui, label: &str, title: &str) -> Response {
-    let id = ui.scope_id().with(title);
-    let [label, title] =
-        [(label, regular(TEXT_SIZE)), (title, bold(TEXT_SIZE))].map(|(text, font)| {
-            ui.painter()
-                .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER)
-        });
-    let size = vec2(label.size().x + LINK_GAP + title.size().x, title.size().y);
-    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
-    let place = area.with_min_x(area.right() - title.size().x);
-    let response = ui
-        .interact(place, id, Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    let colors = Colors::of(ui);
-    ui.painter().galley(area.min, label, colors.soft);
-    ui.painter().galley(place.min, title, colors.link);
+pub fn link(ui: &mut Ui, title: &str) -> Response {
+    let color = Colors::of(ui).link;
+    let title = ui
+        .painter()
+        .layout_no_wrap(title.to_owned(), bold(LARGE_SIZE), color);
+    let (area, response) = ui.allocate_exact_size(title.size(), Sense::click());
+    ui.painter().galley(area.min, title, color);
     if is_hot(&response) {
-        let stroke = Stroke::new(1.0, colors.link);
-        ui.painter().hline(place.x_range(), place.bottom(), stroke);
+        let stroke = Stroke::new(1.0, color);
+        ui.painter().hline(area.x_range(), area.bottom(), stroke);
     }
-    response
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+pub fn hint(ui: &mut Ui, left: Pos2, text: &str) {
+    let center = left + vec2(HINT_SIZE / 2.0, 0.0);
+    let area = Rect::from_center_size(center, Vec2::splat(HINT_SIZE));
+    let response = ui.interact(area, ui.scope_id().with(text), Sense::hover());
+    let colors = Colors::of(ui);
+    let (plate, ink) = if response.hovered() {
+        (colors.soft, colors.window)
+    } else {
+        (colors.switch, colors.ink)
+    };
+    let painter = ui.painter();
+    painter.circle_filled(center, HINT_SIZE / 2.0, plate);
+    let sign = painter.layout_no_wrap("?".to_owned(), bold(DETAIL_SIZE), ink);
+    painter.galley(center - sign.mesh_bounds.center().to_vec2(), sign, ink);
+    response.on_hover_ui(|ui| {
+        ui.set_max_width(HINT_WIDTH);
+        ui.label(text);
+    });
 }
 
 pub fn paint_title(ui: &Ui, area: Rect, margin: f32, title: &str) {
@@ -145,7 +223,11 @@ fn paint_icon(ui: &Ui, icon: Icon, center: Pos2, size: f32, color: Color32) {
 }
 
 fn paint_outline(ui: &Ui, area: Rect, radius: f32) {
-    let stroke = Stroke::new(1.0, OUTLINE);
+    paint_edge(ui, area, radius, OUTLINE);
+}
+
+fn paint_edge(ui: &Ui, area: Rect, radius: f32, color: Color32) {
+    let stroke = Stroke::new(1.0, color);
     ui.painter()
         .rect_stroke(area, radius, stroke, StrokeKind::Inside);
 }
