@@ -1,6 +1,7 @@
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
-use std::{io, thread};
+use std::{io, mem, thread};
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
@@ -19,8 +20,6 @@ const STRIPS: usize = 16;
 const FEWEST_MATCHES: i64 = 12;
 const FULL_WEIGHT: i64 = 3;
 const COLOR_TOLERANCE: u8 = 5;
-const WINDOW_CORNER: usize = 24;
-const CARET_STRIPS: usize = 1;
 const LINE_PIXELS: f32 = 40.0;
 const USUAL_LINES: u32 = 3;
 const SETTLE_PAUSE: Duration = Duration::from_millis(60);
@@ -48,6 +47,8 @@ type Row = [Strip; STRIPS];
 struct Roll {
     picture: Picture,
     last: Vec<Row>,
+    taken_from: usize,
+    covered: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,9 +61,12 @@ enum Step {
 
 impl Roll {
     fn new(frame: Picture) -> Self {
+        let height = frame.height as usize;
         Self {
             last: rows(&frame),
             picture: frame,
+            taken_from: height,
+            covered: vec![0; height],
         }
     }
 
@@ -71,9 +75,12 @@ impl Roll {
         if next == self.last {
             return Step::Unchanged;
         }
-        let header = same_rows(self.last.iter(), next.iter(), 0);
-        let footer = same_rows(self.last.iter().rev(), next.iter().rev(), 0);
-        let Some(shift) = shift_between(&self.last, &next, header, footer) else {
+        let header = same_rows(self.last.iter(), next.iter());
+        let footer = same_rows(self.last.iter().rev(), next.iter().rev());
+        let end = next.len() - footer;
+        let (before, now) = (&self.last[header..end], &next[header..end]);
+        let shift = shift_by_prints(before, now).or_else(|| shift_by_colors(before, now));
+        let Some(shift) = shift else {
             let is_still = header + footer > next.len() / 2;
             return if is_still {
                 Step::Unchanged
@@ -87,18 +94,33 @@ impl Roll {
         if self.picture.height + shift as u32 > Picture::MAX_SIDE {
             return Step::Full;
         }
+        let covered = covered_strips(before, now, shift);
+        for (total, strips) in self.covered[header..end].iter_mut().zip(&covered) {
+            *total += strips;
+        }
+        self.taken_from = header + self.cleanest_start(header, &covered, shift);
         let row = frame.row_bytes();
-        let first_new = next.len() - footer - shift;
-        let bar = same_rows(self.last.iter().rev(), next.iter().rev(), CARET_STRIPS);
-        let renewed = (bar - footer + WINDOW_CORNER).min(first_new - header);
-        let kept = self.picture.pixels.len() - (footer + renewed) * row;
-        self.picture.pixels.truncate(kept);
+        let top = self.picture.height as usize + shift - next.len();
+        self.picture.pixels.truncate((top + self.taken_from) * row);
         self.picture
             .pixels
-            .extend_from_slice(&frame.pixels[(first_new - renewed) * row..]);
+            .extend_from_slice(&frame.pixels[self.taken_from * row..]);
         self.picture.height += shift as u32;
         self.last = next;
         Step::Grown
+    }
+
+    fn cleanest_start(&self, header: usize, covered: &[usize], shift: usize) -> usize {
+        let total = &self.covered[header..header + covered.len()];
+        let kept = (self.taken_from + shift).saturating_sub(header);
+        let lowest = covered.len() - shift;
+        let cleanest = (0..=lowest).min_by_key(|start| {
+            let end = start + shift;
+            let taken: usize = total[*start..end].iter().sum();
+            let left: usize = covered[kept.min(end)..end].iter().sum();
+            (taken + left, start.abs_diff(lowest / 2))
+        });
+        cleanest.unwrap_or_default()
     }
 }
 
@@ -217,30 +239,70 @@ fn average_color(pixels: &[u8]) -> [u8; 3] {
 fn same_rows<'a>(
     first: impl Iterator<Item = &'a Row>,
     second: impl Iterator<Item = &'a Row>,
-    allowed_strips: usize,
 ) -> usize {
     first
         .zip(second)
-        .take_while(|(one, two)| {
-            let strips = one.iter().zip(*two);
-            strips.filter(|(one, two)| one != two).count() <= allowed_strips
-        })
+        .take_while(|(one, two)| one == two)
         .count()
 }
 
-fn shift_between(last: &[Row], next: &[Row], header: usize, footer: usize) -> Option<usize> {
-    let end = next.len() - footer;
+fn shift_by_prints(last: &[Row], next: &[Row]) -> Option<usize> {
+    let mut votes = vec![0; last.len()];
+    for strip in 0..STRIPS {
+        let before = unique_places(last, strip);
+        for (print, row) in unique_places(next, strip) {
+            let moved = before.get(&print).and_then(|old| old.checked_sub(row));
+            if let Some(shift) = moved.filter(|shift| *shift > 0) {
+                votes[shift] += 1;
+            }
+        }
+    }
+    let shift = (0..votes.len()).max_by_key(|shift| votes[*shift])?;
+    let best = mem::take(&mut votes[shift]);
+    let second = votes.into_iter().max()?;
+    (best > STRIPS.max(2 * second)).then_some(shift)
+}
+
+fn unique_places(rows: &[Row], strip: usize) -> HashMap<u64, usize> {
+    let mut places = HashMap::new();
+    for (row, strips) in rows.iter().enumerate() {
+        places
+            .entry(strips[strip].print)
+            .and_modify(|place| *place = None)
+            .or_insert(Some(row));
+    }
+    places
+        .into_iter()
+        .filter_map(|(print, row)| Some((print, row?)))
+        .collect()
+}
+
+fn covered_strips(last: &[Row], next: &[Row], shift: usize) -> Vec<usize> {
+    let doubts = |row: usize, strip: usize| {
+        let (before, now) = (&last[row][strip], &next[row][strip]);
+        let newer = row
+            .checked_sub(shift)
+            .map(|newer| &next[newer][strip] == before);
+        let older = last.get(row + shift).map(|older| &older[strip] == now);
+        let pairs = [newer, older];
+        if pairs.contains(&Some(true)) || !before.is_similar(now) {
+            return 0;
+        }
+        pairs.iter().flatten().count()
+    };
+    (0..next.len())
+        .map(|row| (0..STRIPS).map(|strip| doubts(row, strip)).sum())
+        .collect()
+}
+
+fn shift_by_colors(last: &[Row], next: &[Row]) -> Option<usize> {
     let is_moving: [bool; STRIPS] = std::array::from_fn(|strip| {
-        let mut pairs = last[header..end].iter().zip(&next[header..end]);
+        let mut pairs = last.iter().zip(next);
         pairs.any(|(one, two)| one[strip] != two[strip])
     });
-    (0..end - header)
+    (0..next.len())
         .filter_map(|shift| {
-            let score = score(
-                &last[header + shift..end],
-                &next[header..end - shift],
-                &is_moving,
-            )?;
+            let score = score(&last[shift..], &next[..next.len() - shift], &is_moving)?;
             Some((score, shift))
         })
         .max_by_key(|(score, shift)| (*score, std::cmp::Reverse(*shift)))
@@ -268,16 +330,19 @@ fn score(last: &[Row], next: &[Row], is_moving: &[bool; STRIPS]) -> Option<i64> 
 
 #[cfg(test)]
 mod tests {
+    use std::ops::Range;
+
     use super::*;
 
     const WIDTH: u32 = 200;
     const VIEW: u32 = 300;
     const HEADER: u32 = 40;
     const FOOTER: u32 = 25;
+    const DARK: [u8; 4] = [60, 40, 30, 255];
 
     fn page_pixel(x: u32, y: u32) -> [u8; 4] {
         let line = y / 20;
-        let is_text = y % 20 < 11 && (x * 7 + line * line * 13 + y % 20 * x) % 11 < 4;
+        let is_text = y % 20 < 11 && (x * 7 + line * line * 13 + y % 20 * x) % 101 < 37;
         if is_text { [20, 20, 20, 255] } else { [255; 4] }
     }
 
@@ -299,60 +364,117 @@ mod tests {
         Picture::new(WIDTH, VIEW, pixels)
     }
 
-    fn assert_joined(is_framed: bool) {
-        let mut roll = Roll::new(view(0, is_framed));
-        for offset in [100, 217, 350, 360] {
-            assert_eq!(roll.add(&view(offset, is_framed)), Step::Grown);
+    fn painted(
+        mut frame: Picture,
+        xs: Range<u32>,
+        ys: Range<u32>,
+        color: impl Fn(u32, u32) -> [u8; 4],
+    ) -> Picture {
+        for y in ys {
+            for x in xs.clone() {
+                let start = ((WIDTH * y + x) * 4) as usize;
+                frame.pixels[start..start + 4].copy_from_slice(&color(x, y));
+            }
         }
-        assert_eq!(roll.add(&view(360, is_framed)), Step::Unchanged);
-        let picture = roll.picture;
-        assert_eq!(picture.height, VIEW + 360);
-        let (top, bottom) = if is_framed { (HEADER, FOOTER) } else { (0, 0) };
-        for y in top..picture.height - bottom {
-            assert_eq!(picture.pixel(50, y), page_pixel(50, y), "{y}");
+        frame
+    }
+
+    fn rolled(frame: impl Fn(u32) -> Picture, offsets: &[u32]) -> Roll {
+        let mut roll = Roll::new(frame(0));
+        for offset in offsets {
+            assert_eq!(roll.add(&frame(*offset)), Step::Grown, "{offset}");
+            assert_eq!(roll.picture.height, VIEW + offset);
         }
-        if is_framed {
-            assert_eq!(picture.pixel(50, 5), [50, 200, 0, 255]);
-            assert_eq!(picture.pixel(50, picture.height - 1), [0, 50, 200, 255]);
+        roll
+    }
+
+    fn assert_page(picture: &Picture, rows: Range<u32>) {
+        for y in rows {
+            for x in [20, 50, 100, 165] {
+                assert_eq!(picture.pixel(x, y), page_pixel(x, y), "{x} {y}");
+            }
         }
     }
 
     #[test]
     fn frames_are_joined_without_seams() {
-        assert_joined(false);
+        let mut roll = rolled(|offset| view(offset, false), &[100, 217, 350, 360]);
+        assert_eq!(roll.add(&view(360, false)), Step::Unchanged);
+        assert_page(&roll.picture, 0..VIEW + 360);
     }
 
     #[test]
     fn fixed_header_and_footer_are_not_repeated() {
-        assert_joined(true);
+        let mut roll = rolled(|offset| view(offset, true), &[100, 217, 350, 360]);
+        assert_eq!(roll.add(&view(360, true)), Step::Unchanged);
+        let picture = roll.picture;
+        assert_page(&picture, HEADER..picture.height - FOOTER);
+        assert_eq!(picture.pixel(50, 5), [50, 200, 0, 255]);
+        assert_eq!(picture.pixel(50, picture.height - 1), [0, 50, 200, 255]);
     }
 
     #[test]
     fn round_corners_of_the_window_stay_only_at_the_end() {
         const CORNER: u32 = 8;
-        const DARK: [u8; 4] = [9, 9, 9, 255];
         let cornered = |offset: u32| {
-            let mut frame = view(offset, false);
-            for y in 0..CORNER {
-                for x in 0..=y {
-                    let start = ((WIDTH * (VIEW - CORNER + y) + x) * 4) as usize;
-                    frame.pixels[start..start + 4].copy_from_slice(&DARK);
-                }
-            }
-            frame
+            painted(
+                view(offset, false),
+                0..CORNER,
+                VIEW - CORNER..VIEW,
+                |x, y| {
+                    if x + VIEW <= y + CORNER {
+                        DARK
+                    } else {
+                        page_pixel(x, y + offset)
+                    }
+                },
+            )
         };
-        let mut roll = Roll::new(cornered(0));
-        for offset in [100, 200, 300] {
-            assert_eq!(roll.add(&cornered(offset)), Step::Grown);
-        }
-        let picture = roll.picture;
+        let picture = rolled(cornered, &[100, 200, 300]).picture;
         let is_dark = |y: &u32| picture.pixel(0, *y) == DARK;
-        assert_eq!(picture.height, VIEW + 300);
         let rows: Vec<u32> = (0..picture.height).filter(is_dark).collect();
         assert_eq!(
             rows,
             Vec::from_iter(picture.height - CORNER..picture.height)
         );
+    }
+
+    #[test]
+    fn button_and_card_over_the_page_stay_only_at_the_end() {
+        const BUTTON: Range<u32> = 150..180;
+        const CARD: Range<u32> = 190..265;
+        let covered = |offset: u32| {
+            let frame = painted(view(offset, true), 10..185, CARD, |_, _| DARK);
+            painted(frame, 150..180, BUTTON, |_, _| [200, 90, 20, 255])
+        };
+        let picture = rolled(covered, &[80, 160, 240, 300]).picture;
+        assert_page(&picture, HEADER..300 + BUTTON.start);
+        assert_eq!(picture.pixel(100, 300 + CARD.start), DARK);
+    }
+
+    #[test]
+    fn header_that_appears_while_scrolling_leaves_no_trace() {
+        let scrolled = |offset: u32| {
+            let header = 0..HEADER.min(offset);
+            painted(view(offset, false), 0..WIDTH, header, |_, _| DARK)
+        };
+        let picture = rolled(scrolled, &[100, 200, 300]).picture;
+        assert_page(&picture, 0..picture.height);
+    }
+
+    #[test]
+    fn picture_that_loads_late_takes_its_empty_place() {
+        const PHOTO: Range<u32> = 260..340;
+        const LOADED: [u8; 4] = [40, 120, 200, 255];
+        let loading = |offset: u32| {
+            let color = if offset > 0 { LOADED } else { [230; 4] };
+            let place = PHOTO.start - offset..(PHOTO.end - offset).min(VIEW);
+            painted(view(offset, false), 20..180, place, |_, _| color)
+        };
+        let picture = rolled(loading, &[100, 200]).picture;
+        for y in PHOTO {
+            assert_eq!(picture.pixel(100, y), LOADED, "{y}");
+        }
     }
 
     #[test]
@@ -369,14 +491,10 @@ mod tests {
     #[test]
     fn animation_on_a_still_page_is_not_scrolling() {
         let animated = |phase: u32| {
-            let mut frame = view(0, true);
-            for y in 100..130 {
-                for x in 60..90 {
-                    let start = ((WIDTH * y + x) * 4) as usize;
-                    frame.pixels[start] = ((x + y) * 5 + phase) as u8;
-                }
-            }
-            frame
+            painted(view(0, true), 60..90, 100..130, |x, y| {
+                let [_, green, red, alpha] = page_pixel(x, y);
+                [((x + y) * 5 + phase) as u8, green, red, alpha]
+            })
         };
         let mut roll = Roll::new(animated(0));
         for phase in [2, 4] {
@@ -387,10 +505,8 @@ mod tests {
 
     #[test]
     fn loader_on_a_still_page_does_not_end_the_shot() {
-        const LOADER: u32 = 60;
-        let mut loading = view(0, false);
-        let start = (WIDTH * (VIEW - LOADER) * 4) as usize;
-        loading.pixels[start..].fill(255);
+        const LOADER: Range<u32> = 240..VIEW;
+        let loading = painted(view(0, false), 0..WIDTH, LOADER, |_, _| [255; 4]);
         let mut roll = Roll::new(loading);
         assert_eq!(roll.add(&view(0, false)), Step::Unchanged);
         assert_eq!(roll.add(&view(100, false)), Step::Grown);
@@ -399,33 +515,20 @@ mod tests {
 
     #[test]
     fn fixed_bar_with_a_blinking_caret_is_not_repeated() {
-        const BAR: u32 = 60;
-        let written = |offset: u32, is_caret_shown: bool| {
-            let mut frame = view(offset, false);
-            for y in VIEW - BAR..VIEW {
-                for x in 0..WIDTH {
-                    let is_caret = x == 30 && (VIEW - 30..VIEW - 14).contains(&y);
-                    let pixel = if is_caret && is_caret_shown {
-                        [0, 0, 0, 255]
-                    } else {
-                        [(x % 50) as u8, 220, 220, 255]
-                    };
-                    let start = ((WIDTH * y + x) * 4) as usize;
-                    frame.pixels[start..start + 4].copy_from_slice(&pixel);
+        const BAR: Range<u32> = 240..VIEW;
+        const CARET: Range<u32> = 270..286;
+        let written = |offset: u32| {
+            let is_caret_shown = [0, 180].contains(&offset);
+            painted(view(offset, false), 0..WIDTH, BAR, |x, y| {
+                if is_caret_shown && x == 30 && CARET.contains(&y) {
+                    DARK
+                } else {
+                    [(x % 50) as u8, 220, 220, 255]
                 }
-            }
-            frame
+            })
         };
-        let mut roll = Roll::new(written(0, true));
-        for (offset, is_caret_shown) in [(100, false), (180, true), (250, false)] {
-            let step = roll.add(&written(offset, is_caret_shown));
-            assert_eq!(step, Step::Grown, "{offset}");
-        }
-        let picture = roll.picture;
-        assert_eq!(picture.height, VIEW + 250);
-        for y in 0..picture.height - BAR {
-            assert_eq!(picture.pixel(50, y), page_pixel(50, y), "{y}");
-        }
+        let picture = rolled(written, &[100, 180, 250]).picture;
+        assert_page(&picture, 0..250 + BAR.start);
     }
 
     #[test]
@@ -445,35 +548,22 @@ mod tests {
     #[test]
     fn small_changes_do_not_break_the_joint() {
         let mut roll = Roll::new(view(0, false));
-        let mut next = view(100, false);
-        for x in 0..40 {
-            let start = (WIDTH * 90 + x) as usize * 4;
-            next.pixels[start] = 77;
-        }
+        let next = painted(view(100, false), 0..40, 90..91, |_, _| [77; 4]);
         assert_eq!(roll.add(&next), Step::Grown);
         assert_eq!(roll.picture.height, VIEW + 100);
     }
 
     #[test]
     fn highlight_under_the_cursor_and_a_fixed_side_menu_do_not_break_the_joint() {
-        let decorated = |offset: u32, highlighted: std::ops::Range<u32>| {
-            let mut frame = view(offset, false);
-            for y in 0..VIEW {
-                for x in 0..WIDTH {
-                    let start = ((WIDTH * y + x) * 4) as usize;
-                    if x < 44 {
-                        let menu = [(x * 3 + y) as u8, 60, 60, 255];
-                        frame.pixels[start..start + 4].copy_from_slice(&menu);
-                    } else if (70..100).contains(&x) && highlighted.contains(&y) {
-                        frame.pixels[start + 1] ^= 40;
-                    }
-                }
-            }
-            frame
+        let decorated = |offset: u32| {
+            let menu = |x: u32, y: u32| [(x * 3 + y) as u8, 60, 60, 255];
+            let frame = painted(view(offset, false), 0..44, 0..VIEW, menu);
+            let row = 100 + offset / 3..180 + offset / 3;
+            painted(frame, 70..100, row, |x, y| {
+                page_pixel(x, y + offset).map(|value| value ^ 40)
+            })
         };
-        let mut roll = Roll::new(decorated(0, 100..180));
-        assert_eq!(roll.add(&decorated(90, 130..210)), Step::Grown);
-        assert_eq!(roll.picture.height, VIEW + 90);
+        rolled(decorated, &[90]);
     }
 
     #[test]
