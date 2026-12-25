@@ -22,12 +22,12 @@ pub fn is_enabled() -> bool {
         .is_ok_and(|started| started.to_lowercase() == program.to_string_lossy().to_lowercase())
 }
 
-pub fn set(is_enabled: bool) -> Result<()> {
+pub fn set(is_enabled: bool, program: &Path) -> Result<()> {
     let scheduler = Scheduler::connect()?;
     if !is_enabled {
         return scheduler.remove(NAME);
     }
-    scheduler.register(NAME, &env::current_exe()?, TASK_CREATE_OR_UPDATE)
+    scheduler.register(NAME, program, TASK_CREATE_OR_UPDATE)
 }
 
 struct Scheduler {

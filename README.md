@@ -8,7 +8,7 @@
 
 **Press PrtScr, draw, copy.**
 
-Screenshots with an editor for Windows 10 and 11. One file, nothing to install.
+Screenshots with an editor for Windows 10 and 11.
 
 <img src="docs/art/badge-windows.svg" height="42" alt="Windows 10 and 11">
 <img src="docs/art/badge-file.svg" height="42" alt="One file, 8 MB">
@@ -168,8 +168,8 @@ Click a hotkey and press new keys, or remove it with the cross.
 
 <h3 id="download" align="center"><picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-left.svg" align="absmiddle" alt=""></picture> <img src="docs/art/icon-download.svg" align="absmiddle" height="40" alt="">&nbsp;Download&nbsp;<img src="docs/art/icon-download.svg" align="absmiddle" height="40" alt=""> <picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-right.svg" align="absmiddle" alt=""></picture></h3>
 
-1. Download `screenshotix.exe` from the [latest release](../../releases/latest) and put it into any folder.
-2. Run it. The icon appears in the tray.
+1. Download `screenshotix-setup.exe` from the [latest release](../../releases/latest).
+2. Run it and go through the setup. The icon appears in the tray.
 3. Press <kbd>PrtScr</kbd>.
 
 > [!NOTE]
@@ -178,6 +178,15 @@ Click a hotkey and press new keys, or remove it with the cross.
 <br>
 
 <h3 id="details" align="center"><picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-left.svg" align="absmiddle" alt=""></picture> <img src="docs/art/icon-more.svg" align="absmiddle" height="40" alt="">&nbsp;Details&nbsp;<img src="docs/art/icon-more.svg" align="absmiddle" height="40" alt=""> <picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-right.svg" align="absmiddle" alt=""></picture></h3>
+
+<details>
+<summary><b>Installation and removal</b></summary>
+<br>
+
+- The program is installed into `C:\Program Files\Screenshotix`. The Start menu and desktop icons are optional.
+- Remove it in **Windows Settings → Apps**, its settings go with it. The folder with the shots stays.
+
+</details>
 
 <details>
 <summary><b>Scrolling shot</b></summary>

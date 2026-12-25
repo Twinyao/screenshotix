@@ -4,19 +4,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 
 use eframe::egui::{
-    Align, Align2, ColorImage, Context, Layout, RichText, Sense, TextureHandle, TextureOptions, Ui,
-    UiBuilder, Vec2, vec2,
+    Align, Align2, Context, Layout, RichText, Sense, TextureHandle, Ui, UiBuilder, Vec2, vec2,
 };
 use screenshotix::texts::Texts;
 use screenshotix::update::{self, VERSION};
-use screenshotix::{NAME, codec, launch, win};
+use screenshotix::{NAME, launch, win};
 
-use crate::background;
 use crate::style::{Colors, LARGE_SIZE, TITLE_SIZE, bold, regular};
 use crate::widgets::{self, Look};
+use crate::{background, logo};
 
-const LOGO: &[u8] = include_bytes!("../assets/screenshotix.ico");
-const LARGE_LOGO: u32 = 5;
 const LOGO_SIZE: Vec2 = vec2(96.0, 96.0);
 const LICENSE: &str = "GPL-3.0";
 const AUTHOR: &str = "Twinyao";
@@ -46,13 +43,8 @@ pub struct About {
 
 impl About {
     pub fn new(context: &Context) -> Self {
-        let logo = codec::icon(LOGO, LARGE_LOGO).ok().map(|(side, pixels)| {
-            let size = [side as usize; 2];
-            let image = ColorImage::from_rgba_unmultiplied(size, &pixels);
-            context.load_texture("logo", image, TextureOptions::LINEAR)
-        });
         Self {
-            logo,
+            logo: logo::texture(context),
             update: Update::Unknown,
         }
     }

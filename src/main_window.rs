@@ -3,8 +3,8 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 
 use eframe::egui::{
-    self, Event, FullOutput, IconData, Key, OutputCommand, RawInput, Rect, ThemePreference, Ui,
-    UiBuilder, Vec2, ViewportBuilder, ViewportCommand, pos2, vec2,
+    self, Event, FullOutput, Key, OutputCommand, RawInput, Rect, ThemePreference, Ui, UiBuilder,
+    Vec2, ViewportBuilder, ViewportCommand, pos2, vec2,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use screenshotix::agent::{self, Request};
@@ -13,16 +13,14 @@ use screenshotix::launch::Launch;
 use screenshotix::pages::{self, Page};
 use screenshotix::settings::{Mode, Settings, Theme};
 use screenshotix::texts::Texts;
-use screenshotix::{NAME, clipboard, codec, win};
+use screenshotix::{NAME, clipboard, win};
 use windows_sys::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE;
 
 use crate::history::History;
 use crate::preferences::Preferences;
 use crate::style::{self, Colors};
-use crate::{film, widgets};
+use crate::{film, logo, widgets};
 
-const LOGO: &[u8] = include_bytes!("../assets/screenshotix.ico");
-const SMALL_LOGO: u32 = 4;
 const WINDOW_SIZE: [f32; 2] = [1010.0, 610.0];
 const SMALLEST_SIZE: [f32; 2] = [760.0, 480.0];
 const NAVIGATION_WIDTH: f32 = 150.0;
@@ -66,12 +64,8 @@ pub fn show(page: Page) -> eframe::Result {
     let mut viewport = ViewportBuilder::default()
         .with_inner_size(WINDOW_SIZE)
         .with_min_inner_size(SMALLEST_SIZE);
-    if let Ok((side, rgba)) = codec::icon(LOGO, SMALL_LOGO) {
-        viewport = viewport.with_icon(IconData {
-            rgba,
-            width: side,
-            height: side,
-        });
+    if let Some(icon) = logo::icon() {
+        viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions {
         viewport,

@@ -55,7 +55,7 @@ impl Card<'_> {
         let caption = self.caption(ui, picture_size.x, share);
         let size = picture_size + vec2(0.0, 2.0 * holes + caption.height);
         let card = keep_inside(Rect::from_center_size(place.center(), size), limits);
-        let film = Colors::of(ui).amber;
+        let film = Colors::of(ui).strip;
         let shadow = Shadow {
             offset: [0, 8],
             blur: 24,

@@ -12,6 +12,7 @@ mod files;
 pub mod geometry;
 pub mod hotkey;
 pub mod icons;
+pub mod installation;
 pub mod launch;
 pub mod layout;
 pub mod library;

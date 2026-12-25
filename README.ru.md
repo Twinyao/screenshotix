@@ -8,7 +8,7 @@
 
 **Нажмите PrtScr, нарисуйте, скопируйте.**
 
-Снимки экрана с редактором для Windows 10 и 11. Один файл, устанавливать ничего не нужно.
+Снимки экрана с редактором для Windows 10 и 11.
 
 <img src="docs/art/badge-windows.svg" height="42" alt="Windows 10 и 11">
 <img src="docs/art/badge-file-ru.svg" height="42" alt="Один файл, 8 МБ">
@@ -168,8 +168,8 @@
 
 <h3 id="download" align="center"><picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-left.svg" align="absmiddle" alt=""></picture> <img src="docs/art/icon-download.svg" align="absmiddle" height="40" alt="">&nbsp;Скачать&nbsp;<img src="docs/art/icon-download.svg" align="absmiddle" height="40" alt=""> <picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-right.svg" align="absmiddle" alt=""></picture></h3>
 
-1. Скачайте `screenshotix.exe` из [последнего выпуска](../../releases/latest) и положите в любую папку.
-2. Запустите его. В трее появится значок.
+1. Скачайте `screenshotix-setup.exe` из [последнего выпуска](../../releases/latest).
+2. Запустите его и пройдите установку. В трее появится значок.
 3. Нажмите <kbd>PrtScr</kbd>.
 
 > [!NOTE]
@@ -178,6 +178,15 @@
 <br>
 
 <h3 id="details" align="center"><picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-left.svg" align="absmiddle" alt=""></picture> <img src="docs/art/icon-more.svg" align="absmiddle" height="40" alt="">&nbsp;Подробнее&nbsp;<img src="docs/art/icon-more.svg" align="absmiddle" height="40" alt=""> <picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-right.svg" align="absmiddle" alt=""></picture></h3>
+
+<details>
+<summary><b>Установка и удаление</b></summary>
+<br>
+
+- Программа ставится в `C:\Program Files\Screenshotix`. Значки в меню «Пуск» и на рабочем столе можно не добавлять.
+- Удаляется она в **Параметрах Windows → Приложения**, вместе с настройками. Папка со снимками остаётся.
+
+</details>
 
 <details>
 <summary><b>Снимок с прокруткой</b></summary>

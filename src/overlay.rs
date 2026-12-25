@@ -58,7 +58,7 @@ pub fn run(editor: &mut Editor, bounds: &Bounds) -> Result<(Command, OverlayWind
         window: window.0,
         graphics: &graphics,
         widths: TextWidths::new(&graphics)?,
-        size: (bounds.width as u32, bounds.height as u32),
+        bounds: *bounds,
         first_half: None,
         is_changed: true,
     };
@@ -132,7 +132,7 @@ struct Session<'a> {
     window: HWND,
     graphics: &'a Graphics,
     widths: TextWidths,
-    size: (u32, u32),
+    bounds: Bounds,
     first_half: Option<u16>,
     is_changed: bool,
 }
@@ -145,9 +145,11 @@ struct Surface<'a> {
 impl<'a> Session<'a> {
     fn surface(&self, editor: &Editor) -> Result<Surface<'a>> {
         let window = windows::Win32::Foundation::HWND(self.window);
-        let canvas = self
-            .graphics
-            .window_canvas(window, self.size.0, self.size.1)?;
+        let canvas = self.graphics.window_canvas(
+            window,
+            self.bounds.width as u32,
+            self.bounds.height as u32,
+        )?;
         let images = Images::new(&canvas, &editor.picture)?;
         Ok(Surface { canvas, images })
     }
@@ -212,7 +214,10 @@ impl<'a> Session<'a> {
                 None
             }
             Input::PressMiddle(_) | Input::Paint => None,
-            Input::DisplayChanged => editor.selection.is_none().then_some(Command::Close),
+            Input::DisplayChanged => {
+                let is_same = capture::all_screens() == self.bounds;
+                (!is_same && editor.selection.is_none()).then_some(Command::Close)
+            }
             Input::Close => Some(Command::Close),
         }
     }
@@ -388,9 +393,13 @@ mod tests {
     }
 
     fn run_with(purpose: Purpose, inputs: Vec<Input>) -> (Editor, Command) {
+        run_over(&BOUNDS, purpose, inputs)
+    }
+
+    fn run_over(bounds: &Bounds, purpose: Purpose, inputs: Vec<Input>) -> (Editor, Command) {
         let mut editor = editor(purpose);
         INPUTS.with_borrow_mut(|queue| queue.extend(inputs));
-        let (command, _) = run(&mut editor, &BOUNDS).unwrap();
+        let (command, _) = run(&mut editor, bounds).unwrap();
         (editor, command)
     }
 
@@ -461,6 +470,16 @@ mod tests {
     }
 
     #[test]
+    fn picking_goes_on_when_a_game_leaves_full_screen() {
+        win::on_hidden_desktop("ScreenshotixSameDisplayTest", || {
+            let mut inputs = vec![Input::DisplayChanged];
+            inputs.extend(selecting());
+            let (_, command) = run_over(&capture::all_screens(), Purpose::Pick, inputs);
+            assert_eq!(command, Command::Picked);
+        });
+    }
+
+    #[test]
     fn held_escape_is_pressed_only_once() {
         let first = 1;
         let repeated = first | (KF_REPEAT as LPARAM) << 16;
@@ -513,7 +532,7 @@ mod tests {
                 window: window.0,
                 graphics: &graphics,
                 widths: TextWidths::new(&graphics).unwrap(),
-                size: (800, 600),
+                bounds: BOUNDS,
                 first_half: None,
                 is_changed: true,
             };

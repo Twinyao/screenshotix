@@ -1,3 +1,4 @@
+use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -175,7 +176,8 @@ impl Preferences {
         );
         let is_clicked = switch_row(ui, texts.autostart, Note::None, self.is_autostart);
         if is_clicked {
-            let result = autostart::set(!self.is_autostart);
+            let program = env::current_exe().unwrap_or_default();
+            let result = autostart::set(!self.is_autostart, &program);
             self.error = result.err().map(|error| error.to_string());
             self.is_autostart = autostart::is_enabled();
         }

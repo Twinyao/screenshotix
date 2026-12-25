@@ -141,7 +141,7 @@ fn editor_shows_palette_menu_and_hint() {
     editor.hovered = Some(Button::Format(Format::Jpg));
     let (menu, panels) = paint(&mut editor, "editor-menu.png");
     for (format, expected) in [
-        (Format::Png, Color::BLACK),
+        (Format::Png, Color::FILM),
         (Format::Jpg, Color::CELL_HOVERED),
     ] {
         let row = panels.area_of(Button::Format(format)).unwrap();

@@ -28,7 +28,7 @@ const API_SERVER: &str = "api.github.com";
 const FILE_SERVER: &str = "github.com";
 const NEWEST_RELEASE: &str = "/repos/Twinyao/screenshotix/releases?per_page=1";
 const RELEASES: &str = "/Twinyao/screenshotix/releases/download";
-const PROGRAM_FILE: &str = "screenshotix.exe";
+const INSTALLER_FILE: &str = "screenshotix-setup.exe";
 const TIMEOUT_MS: i32 = 10_000;
 const CHUNK_SIZE: usize = 64 * 1024;
 const LARGEST_FILE: usize = 64 * 1024 * 1024;
@@ -78,7 +78,7 @@ fn parse(version: &str) -> io::Result<[u32; 3]> {
 }
 
 pub fn install(version: &str, on_progress: impl FnMut(usize)) -> io::Result<()> {
-    let file = format!("{RELEASES}/v{version}/{PROGRAM_FILE}");
+    let file = format!("{RELEASES}/v{version}/{INSTALLER_FILE}");
     let signature = download(FILE_SERVER, &format!("{file}.minisig"), |_| {})?;
     let program = download(FILE_SERVER, &file, on_progress)?;
     if !is_genuine(&PUBLIC_KEYS, &program, &signature, version) {
@@ -96,13 +96,18 @@ pub fn install(version: &str, on_progress: impl FnMut(usize)) -> io::Result<()> 
     Err(error)
 }
 
-pub fn finish() {
+pub fn close_running() {
     let end = Instant::now() + CLOSING_LIMIT;
     agent::send(agent::Request::Quit);
     pages::send(pages::Request::Close);
     while (agent::is_running() || pages::is_open()) && Instant::now() < end {
         thread::sleep(CLOSING_POLL);
     }
+}
+
+pub fn finish() {
+    close_running();
+    let end = Instant::now() + CLOSING_LIMIT;
     while remove_previous().is_err() && Instant::now() < end {
         thread::sleep(CLOSING_POLL);
     }

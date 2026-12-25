@@ -4,8 +4,10 @@ mod about;
 mod background;
 mod film;
 mod history;
+mod logo;
 mod main_window;
 mod preferences;
+mod setup;
 mod style;
 mod widgets;
 
@@ -14,6 +16,7 @@ use std::process::ExitCode;
 use std::{env, io};
 
 use screenshotix::agent::{self, Request};
+use screenshotix::installation::{self, Installation};
 use screenshotix::launch::Launch;
 use screenshotix::pages::Page;
 use screenshotix::settings::Settings;
@@ -33,11 +36,15 @@ fn main() -> ExitCode {
         Launch::Edit(file) => session::edit(&file).map(|_| ()),
         Launch::Background if agent::is_running() => Ok(()),
         Launch::Background => agent::run(None),
+        Launch::Usual if setup::is_wanted() => setup::show(),
         Launch::Usual if agent::is_running() => win::check(agent::send(Request::OpenWindow)),
         Launch::Usual => agent::run(Some(Page::Capture)),
         Launch::Probe => Ok(()),
+        Launch::Uninstall => uninstall(),
+        Launch::Clean(program) => installation::clean(&program),
         Launch::Updated => {
             update::finish();
+            let _ = Installation::standard().and_then(|place| place.refresh_entry());
             agent::run(Some(Page::About))
         }
     };
@@ -46,4 +53,14 @@ fn main() -> ExitCode {
     };
     win::show_error(&error);
     ExitCode::FAILURE
+}
+
+fn uninstall() -> io::Result<()> {
+    let texts = &Texts::current().setup;
+    if !win::ask(texts.uninstall) {
+        return Ok(());
+    }
+    let program = Installation::standard()?.uninstall()?;
+    win::tell(texts.uninstalled);
+    installation::remove_after_exit(&program)
 }

@@ -21,14 +21,15 @@ impl Color {
 
     pub const YELLOW_HOVERED: Self = Self(0x00F0_BA0E);
     pub const RING: Self = Self(0x00FF_4A35);
-    pub const PAPER: Self = Self(0x00F6_F0E6);
-    pub const HOLE: Self = Self(0x00D5_CBAC);
-    pub const FADED: Self = Self(0x00B3_A797);
-    pub const TRACK: Self = Self(0x0051_473B);
-    pub const CELL_HOVERED: Self = Self(0x004A_3E31);
-    pub const TABLE: Self = Self(0x003B_332A);
-    pub const CELL: Self = Self(0x0030_281F);
-    pub const DARK: Self = Self(0x0023_1E18);
+    pub const PAPER: Self = Self(0x00F0_F4FB);
+    pub const HOLE: Self = Self(0x00BE_CCE4);
+    pub const FADED: Self = Self(0x009D_ADC8);
+    pub const TRACK: Self = Self(0x003F_5072);
+    pub const CELL_HOVERED: Self = Self(0x002F_3D58);
+    pub const TABLE: Self = Self(0x002A_3750);
+    pub const CELL: Self = Self(0x001D_2739);
+    pub const DARK: Self = Self(0x0014_1B28);
+    pub const FILM: Self = Self(0x000A_0F18);
 
     pub const fn channels(self) -> [u8; 3] {
         let [_, red, green, blue] = self.0.to_be_bytes();

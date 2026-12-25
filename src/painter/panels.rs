@@ -12,7 +12,7 @@ use crate::settings::Format;
 use crate::shapes::Pen;
 use crate::texts::Texts;
 
-const SAMPLE: Color = Color(0x00EF_E9DD);
+const SAMPLE: Color = Color(0x00E6_ECF6);
 const SHADOW: Color = Color(0);
 const HUE_STOPS: u8 = 6;
 const PLATE_RADIUS: f32 = 8.0;
@@ -79,8 +79,8 @@ impl PanelPainter<'_> {
             bottom: actions.bottom,
             ..*film
         };
-        self.canvas.fill(&column, PLATE_RADIUS, Color::BLACK);
-        self.canvas.fill(actions, PLATE_RADIUS, Color::BLACK);
+        self.canvas.fill(&column, PLATE_RADIUS, Color::FILM);
+        self.canvas.fill(actions, PLATE_RADIUS, Color::FILM);
 
         let (length, depth) = (perforation::LENGTH, perforation::DEPTH);
         let right = film.right - HOLE_INSET - depth;
@@ -119,7 +119,7 @@ impl PanelPainter<'_> {
     }
 
     fn draw_plate(&self, area: &Area) {
-        self.canvas.fill(area, PLATE_RADIUS, Color::BLACK);
+        self.canvas.fill(area, PLATE_RADIUS, Color::FILM);
         self.canvas.outline(area, PLATE_RADIUS, 1.0, Color::TRACK);
     }
 

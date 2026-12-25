@@ -8,8 +8,9 @@ use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HINSTANCE, HWND, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, CS_DBLCLKS, CreateWindowExW, FindWindowW, MB_ICONERROR,
-    MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW, PostMessageW, RegisterClassExW,
+    ASFW_ANY, AllowSetForegroundWindow, CS_DBLCLKS, CreateWindowExW, FindWindowW, IDYES,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, PostMessageW, RegisterClassExW,
     USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WNDCLASSEXW, WNDPROC, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -65,6 +66,20 @@ pub(crate) fn show_error_over(owner: HWND, error: &io::Error) {
     unsafe { MessageBoxW(owner, text.as_ptr(), wide(NAME).as_ptr(), style) };
 }
 
+pub fn ask(question: &str) -> bool {
+    show_message(question, MB_ICONQUESTION | MB_YESNO) == IDYES
+}
+
+pub fn tell(message: &str) {
+    show_message(message, MB_ICONINFORMATION);
+}
+
+fn show_message(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    let text = wide(text);
+    let style = style | MB_SETFOREGROUND;
+    unsafe { MessageBoxW(null_mut(), text.as_ptr(), wide(NAME).as_ptr(), style) }
+}
+
 pub fn start_com() {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
 }
@@ -85,9 +100,9 @@ pub fn post(class: &str, message: u32, detail: usize) -> bool {
     })
 }
 
-pub fn set_attribute(window: isize, attribute: DWMWINDOWATTRIBUTE, is_on: bool) {
+pub fn set_attribute(window: isize, attribute: DWMWINDOWATTRIBUTE, value: impl Into<i32>) {
     let window = window as HWND;
-    let value = i32::from(is_on);
+    let value: i32 = value.into();
     let size = size_of_val(&value) as u32;
     unsafe { DwmSetWindowAttribute(window, attribute as u32, (&raw const value).cast(), size) };
 }

@@ -188,7 +188,7 @@ impl History {
             return;
         }
         let strip = row.shrink2(vec2(MARGIN, 0.0));
-        film::paint_strip(ui, strip, Colors::of(ui).amber);
+        film::paint_strip(ui, strip, Colors::of(ui).strip);
         for (index, shot) in day.shots.iter().enumerate() {
             let step = vec2((index % columns) as f32, (index / columns) as f32);
             let corner = strip.min + STRIP_PADDING + step * (size + SHOT_GAP);

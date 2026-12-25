@@ -197,6 +197,25 @@ impl Settings {
         Ok(settings)
     }
 
+    pub fn forget(file: &Path) -> io::Result<()> {
+        let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+            return Ok(());
+        };
+        let entries = match fs::read_dir(folder) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            entries => entries?,
+        };
+        let name = name.to_string_lossy();
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().starts_with(&*name) {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        let _ = fs::remove_dir(folder);
+        Ok(())
+    }
+
     fn read(file: &Path) -> io::Result<Self> {
         let mut settings: Self = serde_json::from_slice(&fs::read(file)?)?;
         let thickness = settings.pen.thickness;
@@ -252,6 +271,22 @@ mod tests {
         assert_eq!(partial.hotkeys.window, Hotkeys::default().window);
         assert_eq!(partial.pen.thickness, Pen::THICKEST);
         assert_eq!(partial.pen.color, Pen::default().color);
+    }
+
+    #[test]
+    fn forgotten_settings_leave_nothing_behind() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("Screenshotix");
+        let file = folder.join("settings.json");
+        Settings::forget(&file).unwrap();
+        Settings::update(&file, |_| {}).unwrap();
+        fs::write(folder.join("settings.json.bak"), "{").unwrap();
+        fs::write(folder.join("shot.png"), "shot").unwrap();
+        Settings::forget(&file).unwrap();
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        fs::remove_file(folder.join("shot.png")).unwrap();
+        Settings::forget(&file).unwrap();
+        assert!(!folder.exists());
     }
 
     #[test]

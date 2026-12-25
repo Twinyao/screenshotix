@@ -6,7 +6,7 @@ use screenshotix::geometry::{Area, Point};
 use screenshotix::icons::{self, Icon};
 
 use crate::style::{
-    BLACK, Colors, DETAIL_SIZE, LARGE_SIZE, OUTLINE, RING, TEXT_SIZE, TITLE_SIZE, YELLOW,
+    BLACK, Colors, DETAIL_SIZE, FILM, LARGE_SIZE, OUTLINE, RING, TEXT_SIZE, TITLE_SIZE, YELLOW,
     YELLOW_HOVERED, bold, regular,
 };
 
@@ -82,7 +82,7 @@ pub fn button(ui: &mut Ui, title: &str, look: Look) -> Response {
     let (plate, ink) = match (look, is_hot(&response)) {
         (Look::Usual, true) => (colors.line, colors.ink),
         (Look::Usual, false) => (colors.plate, colors.ink),
-        (Look::Chosen, _) => (BLACK, Color32::WHITE),
+        (Look::Chosen, _) => (FILM, Color32::WHITE),
         (Look::Main, true) => (YELLOW_HOVERED, BLACK),
         (Look::Main, false) => (YELLOW, BLACK),
     };
@@ -148,7 +148,7 @@ fn cross(ui: &Ui, field: &Response) -> Response {
 pub fn switch(ui: &mut Ui, is_on: bool) -> Response {
     let (area, response) = ui.allocate_exact_size(SWITCH, Sense::click());
     let (plate, knob) = if is_on {
-        (BLACK, YELLOW)
+        (FILM, YELLOW)
     } else {
         (Colors::of(ui).switch, Color32::WHITE)
     };

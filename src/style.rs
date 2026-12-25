@@ -10,14 +10,16 @@ use screenshotix::color::Color;
 pub const YELLOW: Color32 = shade(Color::YELLOW);
 pub const YELLOW_HOVERED: Color32 = shade(Color::YELLOW_HOVERED);
 pub const BLACK: Color32 = shade(Color::BLACK);
+pub const FILM: Color32 = shade(Color::FILM);
 pub const RING: Color32 = shade(Color::RING);
 pub const ERROR: Color32 = shade(Color::RED);
-pub const OUTLINE: Color32 = shade(Color(0x006B_5D4C));
-pub const MOUNT: Color32 = shade(Color(0x00E9_E2D4));
+pub const OUTLINE: Color32 = shade(Color::TRACK);
+pub const MOUNT: Color32 = shade(Color(0x00DD_E5F2));
 pub const TITLE_SIZE: f32 = 22.0;
 pub const LARGE_SIZE: f32 = 15.0;
 pub const TEXT_SIZE: f32 = 14.0;
 pub const DETAIL_SIZE: f32 = 13.0;
+const INK: Color32 = shade(Color(0x0012_1A28));
 const PAPER: Color32 = shade(Color::PAPER);
 const BOLD: &str = "bold";
 
@@ -45,53 +47,53 @@ pub struct Colors {
     pub plate: Color32,
     pub switch: Color32,
     pub link: Color32,
-    pub amber: Film,
+    pub strip: Film,
     pub film: Film,
     pub cell: Cell,
 }
 
-const LIGHT_AMBER: Film = Film {
-    top: shade(Color(0x00C7_7F35)),
-    bottom: shade(Color(0x00A9_652A)),
-    hole: shade(Color(0x00FF_F3DC)),
+const LIGHT_STRIP: Film = Film {
+    top: shade(Color(0x0035_66B0)),
+    bottom: shade(Color(0x0025_4C89)),
+    hole: shade(Color(0x00EA_F2FF)),
 };
-const DARK_AMBER: Film = Film {
-    top: shade(Color(0x008D_5522)),
-    bottom: shade(Color(0x006D_3F17)),
-    hole: shade(Color(0x00FF_D79A)),
+const DARK_STRIP: Film = Film {
+    top: shade(Color(0x002F_4E82)),
+    bottom: shade(Color(0x0021_3A64)),
+    hole: shade(Color(0x00D6_E3F8)),
 };
 
 impl Colors {
     const LIGHT: Self = Self {
         window: Color32::WHITE,
-        panel: shade(Color(0x00F4_F2ED)),
-        ink: shade(Color(0x001B_1712)),
-        soft: shade(Color(0x0066_5D52)),
-        line: shade(Color(0x00E4_DFD6)),
-        plate: shade(Color(0x00EE_EAE1)),
-        switch: shade(Color(0x00B8_B0A4)),
-        link: LIGHT_AMBER.bottom,
-        amber: LIGHT_AMBER,
-        film: LIGHT_AMBER,
+        panel: shade(Color(0x00F2_F5FA)),
+        ink: INK,
+        soft: shade(Color(0x0052_617C)),
+        line: shade(Color(0x00DA_E2EF)),
+        plate: shade(Color(0x00E6_ECF6)),
+        switch: shade(Color(0x00A9_B7CF)),
+        link: LIGHT_STRIP.bottom,
+        strip: LIGHT_STRIP,
+        film: LIGHT_STRIP,
         cell: Cell {
-            plate: shade(Color(0x00FF_FAF0)),
+            plate: Color32::WHITE,
             hovered: shade(Color(0x00FF_EABE)),
-            ink: BLACK,
+            ink: INK,
         },
     };
     const DARK: Self = Self {
         window: shade(Color::DARK),
-        panel: shade(Color(0x001A_1612)),
+        panel: shade(Color(0x000F_1520)),
         ink: PAPER,
         soft: shade(Color::FADED),
         line: shade(Color::TABLE),
-        plate: shade(Color(0x0035_2D24)),
+        plate: shade(Color(0x0022_2D42)),
         switch: shade(Color::TRACK),
         link: YELLOW,
-        amber: DARK_AMBER,
+        strip: DARK_STRIP,
         film: Film {
-            top: BLACK,
-            bottom: BLACK,
+            top: FILM,
+            bottom: FILM,
             hole: shade(Color::HOLE),
         },
         cell: Cell {
