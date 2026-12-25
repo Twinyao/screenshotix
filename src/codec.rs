@@ -11,16 +11,19 @@ use windows::Win32::Graphics::Imaging::{
     WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
     WICDecodeMetadataCacheOnDemand,
 };
-use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, GetHGlobalFromStream};
+use windows::Win32::System::Com::StructuredStorage::{
+    CreateStreamOnHGlobal, GetHGlobalFromStream, PROPVARIANT,
+};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, STREAM_SEEK_CUR};
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
-use windows_core::{HSTRING, Result};
+use windows_core::{HSTRING, PCWSTR, Result, w};
 
 use crate::geometry::Area;
 use crate::picture::{PIXEL_BYTES, Picture};
 use crate::settings::Format;
 use crate::win;
 
+const JPG_ORIENTATION: PCWSTR = w!("/app1/ifd/{ushort=274}");
 const MOST_PIXELS: u64 = (Picture::MAX_SIDE as u64).pow(2);
 
 pub fn factory() -> Result<IWICImagingFactory> {
@@ -72,7 +75,7 @@ pub fn open(file: &Path) -> Result<Picture> {
     if u64::from(width) * u64::from(height) > MOST_PIXELS {
         return Err(E_INVALIDARG.into());
     }
-    picture_on_white(&frame, width, height)
+    Ok(picture_on_white(&frame, width, height)?.upright(orientation(&frame)))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -94,7 +97,13 @@ impl Cover {
 pub fn thumbnail(file: &Path, cover: Cover) -> Result<(Picture, (u32, u32))> {
     let frame = first_frame(file)?;
     let (width, height) = frame_size(&frame)?;
-    let scale = cover.scale((width, height));
+    let orientation = orientation(&frame);
+    let size = if Picture::is_sideways(orientation) {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let scale = cover.scale(size);
     let small_width = ((f64::from(width) * scale).round() as u32).max(1);
     let small_height = ((f64::from(height) * scale).round() as u32).max(1);
     let scaler = unsafe {
@@ -107,14 +116,14 @@ pub fn thumbnail(file: &Path, cover: Cover) -> Result<(Picture, (u32, u32))> {
         )?;
         scaler
     };
-    let picture = picture_on_white(&scaler, small_width, small_height)?;
+    let picture = picture_on_white(&scaler, small_width, small_height)?.upright(orientation);
     let part = Area::sized(
-        (small_width.saturating_sub(cover.width) / 2) as f32,
+        (picture.width.saturating_sub(cover.width) / 2) as f32,
         0.0,
-        small_width.min(cover.width) as f32,
-        small_height as f32,
+        picture.width.min(cover.width) as f32,
+        picture.height as f32,
     );
-    Ok((picture.cropped(&part), (width, height)))
+    Ok((picture.cropped(&part), size))
 }
 
 pub fn icon(file: &[u8], frame: u32) -> Result<(u32, Vec<u8>)> {
@@ -155,6 +164,18 @@ fn frame_size(frame: &IWICBitmapFrameDecode) -> Result<(u32, u32)> {
     let (mut width, mut height) = (0, 0);
     unsafe { frame.GetSize(&raw mut width, &raw mut height) }?;
     Ok((width, height))
+}
+
+fn orientation(frame: &IWICBitmapFrameDecode) -> u16 {
+    let mut value = PROPVARIANT::default();
+    let result = unsafe {
+        frame
+            .GetMetadataQueryReader()
+            .and_then(|details| details.GetMetadataByName(JPG_ORIENTATION, &raw mut value))
+    };
+    result
+        .and_then(|()| u16::try_from(&value))
+        .unwrap_or_default()
 }
 
 fn picture_on_white(source: &IWICBitmapSource, width: u32, height: u32) -> Result<Picture> {
@@ -215,6 +236,26 @@ mod tests {
         let opened = open(&file).unwrap();
         let [blue, green, red, _] = opened.pixel(150, 100).map(i32::from);
         assert!((blue - 127).abs() < 8 && (green - 80).abs() < 8 && (red - 100).abs() < 8);
+    }
+
+    #[test]
+    fn photo_taken_sideways_is_turned_upright() {
+        let (_folder, file) = saved("photo.jpg", Format::Jpg);
+        let mut bytes = std::fs::read(&file).unwrap();
+        let details = b"\xFF\xE1\0\x22Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        bytes.splice(2..2, *details);
+        std::fs::write(&file, bytes).unwrap();
+        let opened = open(&file).unwrap();
+        assert_eq!((opened.width, opened.height), (200, 300));
+        assert!(opened.pixel(100, 0)[0] < 10 && opened.pixel(100, 299)[0] > 245);
+        let cover = Cover {
+            width: 20,
+            height: 30,
+            max_height: 500,
+        };
+        let (small, size) = thumbnail(&file, cover).unwrap();
+        assert_eq!(size, (200, 300));
+        assert_eq!((small.width, small.height), (20, 30));
     }
 
     #[test]
