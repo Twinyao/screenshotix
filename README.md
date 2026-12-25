@@ -168,7 +168,7 @@ Click a hotkey and press new keys, or remove it with the cross.
 
 <h3 id="download" align="center"><picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-left.svg" align="absmiddle" alt=""></picture> <img src="docs/art/icon-download.svg" align="absmiddle" height="40" alt="">&nbsp;Download&nbsp;<img src="docs/art/icon-download.svg" align="absmiddle" height="40" alt=""> <picture><source media="(max-width: 1200px)" srcset="docs/art/blank.svg"><img src="docs/art/line-right.svg" align="absmiddle" alt=""></picture></h3>
 
-1. Download `screenshotix-setup.exe` from the [latest release](../../releases/latest).
+1. Download the installer from the [latest release](../../releases/latest).
 2. Run it and go through the setup. The icon appears in the tray.
 3. Press <kbd>PrtScr</kbd>.
 
@@ -183,8 +183,12 @@ Click a hotkey and press new keys, or remove it with the cross.
 <summary><b>Installation and removal</b></summary>
 <br>
 
-- The program is installed into `C:\Program Files\Screenshotix`. The Start menu and desktop icons are optional.
-- Remove it in **Windows Settings → Apps**, its settings go with it. The folder with the shots stays.
+<img src="docs/details-setup.webp" align="left" width="46%" alt="The setup at the folder step">
+
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The program is installed into `C:\Program Files\Screenshotix`. The Start menu and desktop icons are optional.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> Remove it in **Windows Settings → Apps**, its settings go with it. The folder with the shots stays.
+
+<br clear="all">
 
 </details>
 
@@ -192,7 +196,11 @@ Click a hotkey and press new keys, or remove it with the cross.
 <summary><b>Scrolling shot</b></summary>
 <br>
 
+<img src="docs/details-scroll.webp" align="right" width="38%" alt="A long shot in the editor">
+
 Select the part of the window that scrolls. `Esc` stops the scrolling and keeps what is already captured.
+
+<br clear="all">
 
 </details>
 
@@ -200,11 +208,15 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 <summary><b>Editor</b></summary>
 <br>
 
-- A new shape can be moved, stretched and repainted at once. To change an older one, take the **Move** tool and click it.
-- The same tool moves the selection, its borders are pulled with any tool.
-- The colour is picked from the palette or typed as HEX or RGB, the last picked colours stay at hand.
-- The size is a number from 1 to 50, the mouse wheel changes it too.
-- In the editor of a saved or scrolling shot `Ctrl+wheel` zooms and the middle mouse button moves the picture. When the picture is taller than the screen, the wheel scrolls it instead of changing the size.
+<p align="center">
+<img src="docs/details-editor.webp" width="84%" alt="The editor with the palette and the size">
+</p>
+
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> A new shape can be moved, stretched and repainted at once. To change an older one, take the **Move** tool and click it.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The same tool moves the selection, its borders are pulled with any tool.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The colour is picked from the palette or typed as HEX or RGB, the last picked colours stay at hand.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The size is a number from 1 to 50, the mouse wheel changes it too.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> In the editor of a saved or scrolling shot `Ctrl+wheel` zooms and the middle mouse button moves the picture. When the picture is taller than the screen, the wheel scrolls it instead of changing the size.
 
 </details>
 
@@ -212,9 +224,13 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 <summary><b>Saving</b></summary>
 <br>
 
-- Pictures are saved as PNG or JPG.
-- A saved shot opened from the history or from the notification is replaced when saved, and the old version goes to the Recycle Bin. In another format, or when the old file cannot be replaced, it becomes a new file beside.
-- If a shot cannot be saved or copied, the editor opens again with everything drawn and shows the reason. Without the editor a shot that cannot be saved is copied, and one that cannot be copied is saved.
+<img src="docs/details-saving.webp" align="left" width="50%" alt="The menu of the Save button with PNG and JPG">
+
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> Pictures are saved as PNG or JPG.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> A saved shot opened from the history or from the notification is replaced when saved, and the old version goes to the Recycle Bin. In another format, or when the old file cannot be replaced, it becomes a new file beside.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> If a shot cannot be saved or copied, the editor opens again with everything drawn and shows the reason. Without the editor a shot that cannot be saved is copied, and one that cannot be copied is saved.
+
+<br clear="all">
 
 </details>
 
@@ -222,10 +238,17 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 <summary><b>History</b></summary>
 <br>
 
-- Saved shots lie on a film by days, with a search by name and date: `chrome`, `23.12`, `yesterday`.
-- A shot under the cursor comes closer, and a long one slowly scrolls to its end.
-- A click opens the buttons to copy, edit, delete it or show it in the folder, a double click opens the editor.
-- A deleted shot goes to the Recycle Bin. If the disk has none, Windows asks before deleting it for good.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/details-history-dark.webp">
+  <img src="docs/details-history-light.webp" align="right" width="54%" alt="A chosen shot and the buttons under the film">
+</picture>
+
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> Saved shots lie on a film by days, with a search by name and date: `chrome`, `23.12`, `yesterday`.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> A shot under the cursor comes closer, and a long one slowly scrolls to its end.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> A click opens the buttons to copy, edit, delete it or show it in the folder, a double click opens the editor.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> A deleted shot goes to the Recycle Bin. If the disk has none, Windows asks before deleting it for good.
+
+<br clear="all">
 
 </details>
 
@@ -233,10 +256,14 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 <summary><b>Tray</b></summary>
 <br>
 
-- Left click opens the program, right click opens the menu.
-- A click on the notification about a saved shot opens the shot in the editor.
-- **Quiet mode** saves a shot to the folder and copies it at once, without the editor and notifications. A region is selected right over a full-screen game, and the game is not minimized. Errors and taken hotkeys are still shown.
-- **Check for updates** asks GitHub about a new version. The program never does it by itself. The **Update** button downloads the new version, checks its signature and restarts the program. If anything goes wrong, the previous version stays.
+<img src="docs/details-tray.webp" align="left" width="36%" alt="The menu of the tray icon">
+
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> Left click opens the program, right click opens the menu.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> A click on the notification about a saved shot opens the shot in the editor.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Quiet mode** saves a shot to the folder and copies it at once, without the editor and notifications. A region is selected right over a full-screen game, and the game is not minimized. Errors and taken hotkeys are still shown.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Check for updates** asks GitHub about a new version. The program never does it by itself. The **Update** button downloads the new version, checks its signature and restarts the program. If anything goes wrong, the previous version stays.
+
+<br clear="all">
 
 </details>
 
@@ -244,11 +271,22 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 <summary><b>Settings</b></summary>
 <br>
 
-- Language, theme, start with Windows, format, what happens after a shot, cursor on the shot, hotkeys, folder and file name.
-- In the file name `{name}` is replaced with the title of the window on the shot, `{date}` and `{time}` with the moment of saving.
-- Start with Windows is a task in the Task Scheduler, so Windows does not ask for permission at sign-in.
-- The interface is in Russian or English: as in Windows, or as chosen in the settings.
-- Settings are stored in `%APPDATA%\Screenshotix\settings.json`, a damaged file is kept beside as `settings.json.bak`.
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/details-general-dark.webp">
+  <img src="docs/details-general-light.webp" width="49%" alt="General settings">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/details-shots-dark.webp">
+  <img src="docs/details-shots-light.webp" width="49%" alt="Settings of the shots">
+</picture>
+</p>
+
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> Language, theme, start with Windows, format, what happens after a shot, cursor on the shot, hotkeys, folder and file name.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> In the file name `{name}` is replaced with the title of the window on the shot, `{date}` and `{time}` with the moment of saving.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> Start with Windows is a task in the Task Scheduler, so Windows does not ask for permission at sign-in.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The interface is in Russian or English: as in Windows, or as chosen in the settings.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> Settings are stored in `%APPDATA%\Screenshotix\settings.json`, a damaged file is kept beside as `settings.json.bak`.
 
 </details>
 
