@@ -66,7 +66,7 @@ Screenshots with an editor for Windows 10 and 11.
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Rectangle, oval and text**<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Numbers** for steps<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Blur** for what others should not see<br>
-<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Any colour**: palette, HEX or RGB<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Any color**: palette, HEX or RGB<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Move, stretch and repaint** a shape at any time<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> **Copy, print** or **save** as PNG or JPG
 
@@ -214,7 +214,7 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> A new shape can be moved, stretched and repainted at once. To change an older one, take the **Move** tool and click it.<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The same tool moves the selection, its borders are pulled with any tool.<br>
-<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The colour is picked from the palette or typed as HEX or RGB, the last picked colours stay at hand.<br>
+<img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The color is picked from the palette or typed as HEX or RGB, the last picked colors stay at hand.<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> The size is a number from 1 to 50, the mouse wheel changes it too.<br>
 <img src="docs/art/bullet.svg" align="absmiddle" width="20" alt=""> In the editor of a saved or scrolling shot `Ctrl+wheel` zooms and the middle mouse button moves the picture. When the picture is taller than the screen, the wheel scrolls it instead of changing the size.
 
@@ -313,7 +313,7 @@ After a change of the libraries run `bash licenses.sh`, it writes `THIRD-PARTY-L
 
 <img src="docs/art/divider.svg" width="78%" alt="">
 
-Copyright © 2026 [Twinyao](https://github.com/Twinyao) · [GNU GPL, version 3 only](LICENSE) · [Licences of the libraries](THIRD-PARTY-LICENSES.txt)
+Copyright © 2026 [Twinyao](https://github.com/Twinyao) · [GNU GPL, version 3 only](LICENSE) · [Licenses of the libraries](THIRD-PARTY-LICENSES.txt)
 
 </div>
 

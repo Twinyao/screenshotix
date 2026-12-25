@@ -121,6 +121,19 @@ fn blur_hides_small_details_only_inside() {
 }
 
 #[test]
+fn blur_reaches_the_last_pixels_of_the_screen() {
+    let pixels = (0..800 * 600)
+        .flat_map(|index: u32| [if index % 4 < 2 { 0 } else { 255 }; 4])
+        .collect();
+    let mut editor = editor(Picture::new(800, 600, pixels));
+    editor.selection = Some(editor.picture.area());
+    draw_with(&mut editor, Tool::Blur, (500.0, 400.0), (799.0, 599.0));
+    let picture = result(&editor);
+    assert_eq!(picture.pixel(799, 500)[0], 127);
+    assert_eq!(picture.pixel(700, 599)[0], 127);
+}
+
+#[test]
 fn text_is_written_in_the_chosen_color() {
     let mut editor = editor(white(800, 600));
     editor.pen.thickness = 14.0;

@@ -35,6 +35,7 @@ const CHUNK_SIZE: usize = 64 * 1024;
 const LARGEST_FILE: usize = 64 * 1024 * 1024;
 const STATUS_OK: u32 = 200;
 const CLOSING_LIMIT: Duration = Duration::from_secs(20);
+pub(crate) const PREVIOUS_LIMIT: Duration = Duration::from_secs(1);
 const CLOSING_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Deserialize)]
@@ -80,15 +81,15 @@ fn parse(version: &str) -> io::Result<[u32; 3]> {
 
 pub fn install(version: &str, on_progress: impl FnMut(usize)) -> io::Result<()> {
     let file = format!("{RELEASES}/v{version}/{INSTALLER_FILE}");
-    let signature = download(FILE_SERVER, &format!("{file}.minisig"), |_| {})?;
-    let program = download(FILE_SERVER, &file, on_progress)?;
+    let texts = Texts::current();
+    let (signature, program) = download(FILE_SERVER, &format!("{file}.minisig"), |_| {})
+        .and_then(|signature| Ok((signature, download(FILE_SERVER, &file, on_progress)?)))
+        .map_err(|_| io::Error::other(texts.update_not_downloaded))?;
     if !is_genuine(&PUBLIC_KEYS, &program, &signature, version) {
-        return Err(io::Error::other(Texts::current().update_not_genuine));
+        return Err(io::Error::other(texts.update_not_genuine));
     }
     let place = Place::of(env::current_exe()?);
-    place.put(&program, |file| {
-        win::check(Launch::Probe.start_from(file)?.wait()?.success())
-    })?;
+    place.put(&program, probe)?;
     let error = match Launch::Updated.start_from(&place.program) {
         Ok(successor) => wait_for_failure(successor),
         Err(error) => error,
@@ -108,11 +109,19 @@ pub fn close_running() {
 
 pub fn finish() {
     close_running();
-    let _ = files::retry(CLOSING_LIMIT, remove_previous);
+    let _ = files::retry(PREVIOUS_LIMIT, remove_previous);
 }
 
 pub fn remove_previous() -> io::Result<()> {
     files::remove_if_exists(&Place::of(env::current_exe()?).previous)
+}
+
+fn probe(program: &Path) -> io::Result<()> {
+    let status = Launch::Probe.start_from(program)?.wait()?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(io::Error::other(status.to_string()))
 }
 
 fn wait_for_failure(mut successor: Child) -> io::Error {
@@ -154,15 +163,20 @@ impl Place {
     fn put(&self, bytes: &[u8], probe: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
         let result = fs::write(&self.next, bytes)
             .and_then(|()| probe(&self.next))
-            .and_then(|()| fs::rename(&self.program, &self.previous))
-            .and_then(|()| {
-                fs::rename(&self.next, &self.program)
-                    .inspect_err(|_| drop(fs::rename(&self.previous, &self.program)))
-            });
+            .and_then(|()| self.swap());
         if result.is_err() {
             let _ = fs::remove_file(&self.next);
         }
         result
+    }
+
+    pub(crate) fn swap(&self) -> io::Result<()> {
+        if self.program.exists() {
+            files::remove_even_running(&self.previous)?;
+            fs::rename(&self.program, &self.previous)?;
+        }
+        fs::rename(&self.next, &self.program)
+            .inspect_err(|_| drop(fs::rename(&self.previous, &self.program)))
     }
 
     fn restore(&self) -> io::Result<()> {
@@ -301,6 +315,16 @@ J3dkKlCxwsruhE1ZevnpuZqMfZ9HRMs+JlPEKYS8dIYlG+pPCdlssebhLc4WWFB3JjpokPIHdTMy/zjp
         assert_eq!(fs::read(&place.previous).unwrap(), b"old");
         place.restore().unwrap();
         assert_eq!(fs::read(&place.program).unwrap(), b"old");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn first_program_comes_to_an_empty_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let place = Place::of(folder.path().join("Screenshotix.exe"));
+        fs::write(&place.next, "new").unwrap();
+        place.swap().unwrap();
+        assert_eq!(fs::read(&place.program).unwrap(), b"new");
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 

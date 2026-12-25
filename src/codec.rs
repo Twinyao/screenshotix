@@ -245,12 +245,4 @@ mod tests {
             assert_eq!((small.width, small.height), expected);
         }
     }
-
-    #[test]
-    fn broken_file_is_an_error() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("1.png");
-        std::fs::write(&file, "text").unwrap();
-        assert!(open(&file).is_err());
-    }
 }

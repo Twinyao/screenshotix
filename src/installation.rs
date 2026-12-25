@@ -28,7 +28,7 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::launch::{Launch, UNINSTALL_ARGUMENT, windows_folder};
 use crate::settings::Settings;
-use crate::update::{self, Place, VERSION};
+use crate::update::{self, PREVIOUS_LIMIT, Place, VERSION};
 use crate::win::{self, wide};
 use crate::{NAME, autostart, files};
 
@@ -79,20 +79,21 @@ impl Installation {
         go_on: impl FnMut(usize) -> bool,
     ) -> io::Result<()> {
         let program = self.program();
-        let next = Place::of(program.clone()).next;
+        let place = Place::of(program.clone());
         fs::create_dir_all(&self.folder)?;
-        let result = copy(source, &next, go_on).and_then(|()| {
+        let result = copy(source, &place.next, go_on).and_then(|()| {
             update::close_running();
-            files::retry(REPLACING_LIMIT, || fs::rename(&next, &program))
+            files::retry(REPLACING_LIMIT, || place.swap())
         });
         if result.is_err() {
-            let _ = fs::remove_file(&next);
+            let _ = fs::remove_file(&place.next);
             let _ = fs::remove_dir(&self.folder);
             return result;
         }
+        let _ = files::retry(PREVIOUS_LIMIT, || files::remove_if_exists(&place.previous));
+        self.register(fs::metadata(&program)?.len())?;
         self.place_shortcut(&self.menu_shortcut, shortcuts.is_in_menu)?;
-        self.place_shortcut(&self.desktop_shortcut, shortcuts.is_on_desktop)?;
-        self.register(fs::metadata(&program)?.len())
+        self.place_shortcut(&self.desktop_shortcut, shortcuts.is_on_desktop)
     }
 
     pub fn uninstall(&self) -> io::Result<PathBuf> {
@@ -122,13 +123,16 @@ impl Installation {
         let program = self.program();
         let place = Place::of(program.clone());
         files::remove_if_exists(&place.next)?;
-        files::remove_if_exists(&place.previous)?;
+        files::remove_even_running(&place.previous)?;
         let moved = env::temp_dir().join(format!("screenshotix-{}.exe", process::id()));
-        if fs::rename(&program, &moved).is_err() {
-            return Ok(program);
+        if fs::rename(&program, &moved).is_ok() {
+            let _ = fs::remove_dir(&self.folder);
+            return Ok(moved);
         }
-        let _ = fs::remove_dir(&self.folder);
-        Ok(moved)
+        if fs::rename(&program, &place.previous).is_ok() {
+            return Ok(place.previous);
+        }
+        Ok(program)
     }
 
     fn place_shortcut(&self, shortcut: &Path, is_wanted: bool) -> io::Result<()> {
@@ -226,7 +230,9 @@ pub fn remove_after_exit(program: &Path) -> io::Result<()> {
 }
 
 pub fn clean(program: &Path) -> io::Result<()> {
-    files::retry(CLEANING_LIMIT, || files::remove_if_exists(program))?;
+    if files::retry(CLEANING_LIMIT, || files::remove_if_exists(program)).is_err() {
+        files::remove_at_restart(program);
+    }
     if let Some(folder) = program.parent()
         && folder.ends_with(NAME)
     {

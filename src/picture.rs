@@ -1,7 +1,7 @@
 use crate::geometry::Area;
 
 pub const PIXEL_BYTES: usize = 4;
-const BLUR_BLOCK: usize = 12;
+const BLUR_BLOCK: usize = 24;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picture {
@@ -151,7 +151,7 @@ mod tests {
             .flat_map(|index| [if index % 2 == 0 { 0 } else { 255 }, 0, 0, 0])
             .collect();
         let blurred = Picture::new(120, 48, stripes).blurred();
-        assert_eq!((blurred.width, blurred.height), (10, 4));
+        assert_eq!((blurred.width, blurred.height), (5, 2));
         let mut pixels = blurred.pixels.as_chunks().0.iter();
         assert!(pixels.all(|pixel| *pixel == [127, 0, 0, 255]));
     }

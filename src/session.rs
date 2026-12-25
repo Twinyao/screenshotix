@@ -150,8 +150,15 @@ fn run_editor(
     editor.format = file_format.unwrap_or(settings.format);
     let mut saving = None;
     loop {
-        let (command, window) = overlay::run(&mut editor, bounds).map_err(io::Error::other)?;
+        let answer = overlay::run(&mut editor, bounds).map_err(io::Error::other);
         saving.get_or_insert_with(|| SAVING.read());
+        let (command, window) = match answer {
+            Ok(answer) => answer,
+            Err(error) => {
+                editor.finish_typing();
+                return save_without_editor(&editor, origin, error);
+            }
+        };
         let remembered_format = if file_format.is_some() {
             settings.format
         } else {
@@ -164,6 +171,14 @@ fn run_editor(
             outcome => return outcome,
         }
     }
+}
+
+fn save_without_editor(editor: &Editor, origin: &Origin<'_>, error: io::Error) -> Outcome {
+    if matches!(origin, Origin::File(_)) || editor.selection.is_none() {
+        return Err(error);
+    }
+    let saved = || complete(editor, Command::Save(editor.format), origin);
+    with_spare(|| Err(error), saved, Texts::current().saved)
 }
 
 fn remember(editor: &Editor, settings: &Settings, format: Format) {
@@ -191,6 +206,9 @@ fn complete(editor: &Editor, command: Command, origin: &Origin<'_>) -> Outcome {
         return Ok(Report::Cancelled);
     };
     let result = || {
+        if editor.shapes.is_empty() {
+            return Ok(editor.picture.cropped(&area));
+        }
         Graphics::new()
             .and_then(|graphics| painter::render(&graphics, editor, &area))
             .map_err(io::Error::other)
