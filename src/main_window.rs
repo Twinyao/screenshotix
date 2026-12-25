@@ -150,7 +150,8 @@ impl MainWindow {
             return;
         };
         self.title_theme = Some(theme);
-        repaint_title_bar(handle, theme == egui::Theme::Dark);
+        let is_dark = theme == egui::Theme::Dark;
+        win::set_attribute(handle, DWMWA_USE_IMMERSIVE_DARK_MODE, is_dark);
     }
 
     fn show_navigation(&mut self, ui: &mut Ui, area: Rect) {
@@ -270,12 +271,6 @@ fn clipboard_command(event: &Event, read_text: impl FnOnce() -> Option<String>) 
         (Key::X, true, _) | (Key::Delete, _, true) => Some(Event::Cut),
         (Key::V, true, _) | (Key::Insert, _, true) => read_text().map(Event::Paste),
         _ => None,
-    }
-}
-
-fn repaint_title_bar(window: isize, is_dark: bool) {
-    for value in [!is_dark, is_dark] {
-        win::set_attribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, value);
     }
 }
 
