@@ -58,6 +58,10 @@ pub fn send(request: Request) -> bool {
     win::post(LISTENER_CLASS, message, detail)
 }
 
+pub fn is_open() -> bool {
+    win::find_window(LISTENER_CLASS).is_some()
+}
+
 pub fn listen(on_request: impl Fn(Request) + Send + 'static) {
     thread::spawn(move || {
         if win::create_hidden_window(LISTENER_CLASS, Some(DefWindowProcW)).is_err() {

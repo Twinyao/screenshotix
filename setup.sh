@@ -2,7 +2,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 target=x86_64-pc-windows-gnu
-version=1.100.1
+version=1.101.0
 export RUSTUP_HOME="$(cygpath -m "$root")/.rust/rustup"
 export CARGO_HOME="$(cygpath -m "$root")/.rust/cargo"
 mkdir -p "$root/.rust/setup" "$root/.rust/tools"

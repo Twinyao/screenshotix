@@ -227,7 +227,7 @@ Select the part of the window that scrolls. `Esc` stops the scrolling and keeps 
 - Left click opens the program, right click opens the menu.
 - A click on the notification about a saved shot opens the shot in the editor.
 - **Quiet mode** saves a shot to the folder and copies it at once, without the editor and notifications. A region is selected right over a full-screen game, and the game is not minimized. Errors and taken hotkeys are still shown.
-- **Check for updates** asks GitHub about a new version. The program never does it by itself.
+- **Check for updates** asks GitHub about a new version. The program never does it by itself. The **Update** button downloads the new version, checks its signature and restarts the program. If anything goes wrong, the previous version stays.
 
 </details>
 

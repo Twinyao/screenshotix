@@ -8,6 +8,8 @@ use crate::pages::Page;
 pub const BACKGROUND_ARGUMENT: &str = "--background";
 const WINDOW_ARGUMENT: &str = "--window";
 const EDIT_ARGUMENT: &str = "--edit";
+const PROBE_ARGUMENT: &str = "--probe";
+const UPDATED_ARGUMENT: &str = "--updated";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
@@ -15,6 +17,8 @@ pub enum Launch {
     Background,
     Window(Page),
     Edit(PathBuf),
+    Probe,
+    Updated,
 }
 
 impl Launch {
@@ -26,14 +30,18 @@ impl Launch {
                 Self::Window(page.unwrap_or(Page::Capture))
             }
             [name, file] if name == EDIT_ARGUMENT => Self::Edit(file.into()),
+            [name] if name == PROBE_ARGUMENT => Self::Probe,
+            [name] if name == UPDATED_ARGUMENT => Self::Updated,
             _ => Self::Usual,
         }
     }
 
     pub fn start(&self) -> io::Result<Child> {
-        Command::new(env::current_exe()?)
-            .args(self.arguments())
-            .spawn()
+        self.start_from(&env::current_exe()?)
+    }
+
+    pub fn start_from(&self, program: &Path) -> io::Result<Child> {
+        Command::new(program).args(self.arguments()).spawn()
     }
 
     fn arguments(&self) -> Vec<OsString> {
@@ -42,6 +50,8 @@ impl Launch {
             Self::Background => vec![BACKGROUND_ARGUMENT.into()],
             Self::Window(page) => vec![WINDOW_ARGUMENT.into(), page.name().into()],
             Self::Edit(file) => vec![EDIT_ARGUMENT.into(), file.into()],
+            Self::Probe => vec![PROBE_ARGUMENT.into()],
+            Self::Updated => vec![UPDATED_ARGUMENT.into()],
         }
     }
 }
@@ -65,6 +75,8 @@ mod tests {
             Launch::Window(Page::History),
             Launch::Window(Page::About),
             Launch::Edit(PathBuf::from(r"C:\Мои снимки\1 (2).png")),
+            Launch::Probe,
+            Launch::Updated,
         ] {
             assert_eq!(Launch::of(&launch.arguments()), launch);
         }

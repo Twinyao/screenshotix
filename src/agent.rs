@@ -25,6 +25,7 @@ use crate::session::{self, Outcome, Report};
 use crate::settings::{Mode, Settings};
 use crate::texts::Texts;
 use crate::tray::{self, Item, Tray};
+use crate::update;
 use crate::win::{self, wide};
 
 const WINDOW_CLASS: &str = "ScreenshotixAgent";
@@ -48,6 +49,7 @@ pub enum Request {
     PauseHotkeys,
     Shoot(Mode),
     OpenWindow,
+    Quit,
 }
 
 pub fn send(request: Request) -> bool {
@@ -56,6 +58,7 @@ pub fn send(request: Request) -> bool {
         Request::PauseHotkeys => (PAUSE_REQUEST, 0),
         Request::Shoot(mode) => (SHOT_REQUEST, mode as usize),
         Request::OpenWindow => (OPEN_REQUEST, 0),
+        Request::Quit => (WM_CLOSE, 0),
     };
     win::post(WINDOW_CLASS, message, detail)
 }
@@ -74,6 +77,7 @@ pub fn is_free(hotkey: Hotkey) -> bool {
 
 pub fn run(first_page: Option<Page>) -> io::Result<()> {
     let mut agent = Agent::new()?;
+    let _ = update::remove_previous();
     agent.show_tray();
     agent.register_hotkeys();
     if let Some(page) = first_page {

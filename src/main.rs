@@ -18,7 +18,7 @@ use screenshotix::launch::Launch;
 use screenshotix::pages::Page;
 use screenshotix::settings::Settings;
 use screenshotix::texts::Texts;
-use screenshotix::{session, win};
+use screenshotix::{session, update, win};
 
 const GRAPHICS_LIBRARY_VARIABLE: &str = "GLUTIN_WGL_OPENGL_DLL";
 
@@ -35,6 +35,11 @@ fn main() -> ExitCode {
         Launch::Background => agent::run(None),
         Launch::Usual if agent::is_running() => win::check(agent::send(Request::OpenWindow)),
         Launch::Usual => agent::run(Some(Page::Capture)),
+        Launch::Probe => Ok(()),
+        Launch::Updated => {
+            update::finish();
+            agent::run(Some(Page::About))
+        }
     };
     let Err(error) = result else {
         return ExitCode::SUCCESS;
