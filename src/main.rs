@@ -4,6 +4,7 @@ mod about;
 mod background;
 mod film;
 mod history;
+mod libraries;
 mod logo;
 mod main_window;
 mod preferences;
@@ -27,6 +28,7 @@ use screenshotix::{session, update, win};
 const GRAPHICS_LIBRARY_VARIABLE: &str = "GLUTIN_WGL_OPENGL_DLL";
 
 fn main() -> ExitCode {
+    libraries::take_only_from_system_folder();
     unsafe { env::remove_var(GRAPHICS_LIBRARY_VARIABLE) };
     Texts::switch_to(Settings::load(&Settings::file()).language);
     let arguments: Vec<OsString> = env::args_os().skip(1).collect();

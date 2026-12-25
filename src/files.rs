@@ -1,6 +1,11 @@
 use std::path::Path;
+use std::ptr::null;
 use std::time::{Duration, Instant};
-use std::{fs, io, process, thread};
+use std::{env, fs, io, process, thread};
+
+use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
+
+use crate::win::wide;
 
 const RETRY_POLL: Duration = Duration::from_millis(100);
 
@@ -25,6 +30,20 @@ pub fn remove_if_exists(file: &Path) -> io::Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
+}
+
+pub fn remove_even_running(program: &Path) -> io::Result<()> {
+    if remove_if_exists(program).is_ok() {
+        return Ok(());
+    }
+    let moved = env::temp_dir().join(format!("screenshotix-{}-old.exe", process::id()));
+    fs::rename(program, &moved)?;
+    remove_at_restart(&moved);
+    Ok(())
+}
+
+pub fn remove_at_restart(file: &Path) {
+    unsafe { MoveFileExW(wide(file).as_ptr(), null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
 }
 
 pub fn retry(limit: Duration, mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {

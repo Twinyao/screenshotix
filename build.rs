@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::process::Command;
 use std::{env, fs, io};
 
 const ICON: &str = "assets/screenshotix.ico";
@@ -19,6 +20,21 @@ const TRANSLATION: [u16; 2] = [0x0409, 0x04B0];
 const LANGUAGE_NEUTRAL: u16 = 0;
 const RESOURCE_HEADER: u32 = 32;
 const RESOURCE_MEMORY_FLAGS: u16 = 0x1030;
+const LINKER_ARGUMENTS: [&str; 3] = [
+    "--dependent-load-flag=0x800",
+    "--delayload=opengl32.dll",
+    "--wrap=LoadLibraryExW",
+];
+const OPENGL_FUNCTIONS: &str = "LIBRARY opengl32.dll
+EXPORTS
+wglCreateContext
+wglDeleteContext
+wglGetCurrentContext
+wglGetCurrentDC
+wglGetProcAddress
+wglMakeCurrent
+wglShareLists
+";
 const ICON_HEADER: usize = 6;
 const ICON_ENTRY: usize = 16;
 
@@ -46,7 +62,26 @@ fn main() -> io::Result<()> {
     let file = Path::new(&folder).join("screenshotix.res");
     fs::write(&file, resources)?;
     println!("cargo:rustc-link-arg-bins={}", file.display());
-    Ok(())
+    for argument in LINKER_ARGUMENTS {
+        println!("cargo:rustc-link-arg-bins={argument}");
+    }
+    println!("cargo:rustc-link-search=native={folder}");
+    write_opengl_library(Path::new(&folder))
+}
+
+fn write_opengl_library(folder: &Path) -> io::Result<()> {
+    let functions = folder.join("opengl32.def");
+    fs::write(&functions, OPENGL_FUNCTIONS)?;
+    let status = Command::new("dlltool")
+        .args(["-m", "i386:x86-64", "-d"])
+        .arg(&functions)
+        .arg("-l")
+        .arg(folder.join("libopengl32.a"))
+        .status()?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(io::Error::other(status.to_string()))
 }
 
 fn manifest() -> io::Result<String> {

@@ -368,7 +368,9 @@ impl Setup {
         match copying.result.try_recv() {
             Ok(Ok(())) => copying.is_ready = true,
             Ok(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {
+                self.copying = None;
                 context.send_viewport_cmd(ViewportCommand::Close);
+                return;
             }
             Ok(Err(error)) => {
                 win::show_error(&error);
@@ -379,6 +381,18 @@ impl Setup {
         }
         if copying.is_ready && share >= 1.0 {
             self.step = Step::Done;
+        }
+    }
+
+    fn cancel_before_closing(&mut self, context: &egui::Context) {
+        let is_closing = context.input(|input| input.viewport().close_requested());
+        let is_copying = self
+            .copying
+            .as_ref()
+            .is_some_and(|copying| !copying.is_ready);
+        if is_closing && is_copying && self.step == Step::Installing {
+            context.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.run(Action::Cancel, context);
         }
     }
 
@@ -410,6 +424,7 @@ impl eframe::App for Setup {
     fn logic(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
         self.round_corners(frame);
         self.follow_copying(context);
+        self.cancel_before_closing(context);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {

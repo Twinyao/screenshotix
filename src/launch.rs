@@ -3,7 +3,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::{env, io};
 
+use windows_sys::Win32::Foundation::MAX_PATH;
+use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+
 use crate::pages::Page;
+use crate::win;
 
 pub const BACKGROUND_ARGUMENT: &str = "--background";
 const WINDOW_ARGUMENT: &str = "--window";
@@ -65,7 +69,9 @@ impl Launch {
 }
 
 pub fn windows_folder() -> PathBuf {
-    env::var_os("WINDIR").unwrap_or_default().into()
+    let mut folder = [0; MAX_PATH as usize];
+    unsafe { GetSystemWindowsDirectoryW(folder.as_mut_ptr(), MAX_PATH) };
+    win::from_wide(&folder).into()
 }
 
 pub fn open_page(address: &str) -> io::Result<Child> {

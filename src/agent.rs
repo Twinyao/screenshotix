@@ -4,7 +4,7 @@ use std::ptr::null_mut;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
-use std::{io, mem};
+use std::{env, io, mem};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -19,7 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::NAME;
 use crate::events::{self, Event, Source};
 use crate::hotkey::Hotkey;
-use crate::launch::Launch;
+use crate::launch::{Launch, windows_folder};
 use crate::pages::{self, Page};
 use crate::session::{self, Outcome, Report};
 use crate::settings::{Mode, Settings};
@@ -76,6 +76,7 @@ pub fn is_free(hotkey: Hotkey) -> bool {
 }
 
 pub fn run(first_page: Option<Page>) -> io::Result<()> {
+    let _ = env::set_current_dir(windows_folder());
     let mut agent = Agent::new()?;
     let _ = update::remove_previous();
     agent.show_tray();
@@ -92,7 +93,11 @@ pub fn run(first_page: Option<Page>) -> io::Result<()> {
             agent.handle(event);
         }
     }
+    let work = agent.work.take();
     drop(agent);
+    if let Some(work) = work {
+        let _ = work.join();
+    }
     session::wait_for_saving();
     Ok(())
 }

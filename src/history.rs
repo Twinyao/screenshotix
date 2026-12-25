@@ -8,8 +8,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
-    Align, Align2, Context, CursorIcon, Event, Key, Label, Layout, Rect, RichText, ScrollArea,
-    Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align, Align2, Context, CursorIcon, Event, Key, Label, Layout, Pos2, Rect, RichText,
+    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use screenshotix::launch::Launch;
 use screenshotix::library::{self, Moment, Shot};
@@ -32,6 +32,7 @@ const STRIP_PADDING: Vec2 = vec2(14.0, 19.0);
 const RAISING_TIME: f32 = 0.18;
 const RAISED_MARGIN: f32 = 4.0;
 const REFRESH: Duration = Duration::from_secs(2);
+const DOUBLE_CLICK_SPOT: Vec2 = vec2(12.0, 12.0);
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
 const ONE_DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -61,6 +62,8 @@ pub struct History {
     checked: Option<Instant>,
     search: String,
     chosen: Option<PathBuf>,
+    first_click: Option<(Pos2, Instant)>,
+    acted: Option<Instant>,
     thumbnails: Thumbnails,
     highest: Option<(PathBuf, f64)>,
     message: Option<(String, Instant)>,
@@ -77,6 +80,8 @@ impl History {
             checked: None,
             search: String::new(),
             chosen: None,
+            first_click: None,
+            acted: None,
             thumbnails: Thumbnails::new(context),
             highest: None,
             message: None,
@@ -208,8 +213,16 @@ impl History {
             self.chosen = Some(shot.file.clone());
             self.message = None;
         }
-        if response.double_clicked() {
-            self.act(Action::Edit, shot, ui.ctx());
+        if let Some(place) = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked() && !self.has_just_acted())
+        {
+            if self.is_second_click(place) {
+                self.first_click = None;
+                self.act(Action::Edit, shot, ui.ctx());
+            } else {
+                self.first_click = Some((place, Instant::now()));
+            }
         }
         let is_raised = widgets::is_hot(&response);
         let share = ui
@@ -221,6 +234,22 @@ impl History {
         let is_chosen = self.chosen.as_ref() == Some(&shot.file);
         self.card(shot).paint(ui, place, is_chosen);
         None
+    }
+
+    fn double_click_spot(&self) -> Option<(Rect, Duration)> {
+        let (place, time) = self.first_click?;
+        let rest = win::double_click_time().checked_sub(time.elapsed())?;
+        Some((Rect::from_center_size(place, DOUBLE_CLICK_SPOT), rest))
+    }
+
+    fn is_second_click(&self, place: Pos2) -> bool {
+        self.double_click_spot()
+            .is_some_and(|(spot, _)| spot.contains(place))
+    }
+
+    fn has_just_acted(&self) -> bool {
+        self.acted
+            .is_some_and(|time| time.elapsed() < win::double_click_time())
     }
 
     fn paint_raised(&mut self, ui: &Ui, mut raised: Vec<Raised<'_>>, limits: Rect) {
@@ -272,15 +301,27 @@ impl History {
                 (texts.open_folder, Look::Usual, Action::OpenFolder),
             ] {
                 let response = widgets::button(ui, title, look);
-                if response.clicked() && !response.double_clicked() && !is_key_held {
+                let is_repeated = response.double_clicked()
+                    || response.triple_clicked()
+                    || matches!(value, Action::Delete) && self.has_just_acted();
+                if response.clicked() && !is_repeated && !is_key_held {
                     action = Some(value);
                 }
             }
             ui.min_rect().left()
         });
-        let is_covered = ui.memory(|memory| memory.top_modal_layer().is_some());
+        if let Some((spot, rest)) = self.double_click_spot()
+            && area.contains(spot.center())
+        {
+            ui.ctx().request_repaint_after(rest);
+            let id = ui.scope_id().with("second click");
+            if ui.interact(spot, id, Sense::click()).clicked() {
+                self.first_click = None;
+                action = Some(Action::Edit);
+            }
+        }
         let is_searching = ui.ctx().text_edit_focused();
-        if !is_covered && !is_searching && ui.input(|input| input.events.iter().any(is_delete)) {
+        if !is_searching && ui.input(|input| input.events.iter().any(is_delete)) {
             action = Some(Action::Delete);
         }
 
@@ -318,11 +359,15 @@ impl History {
     fn act(&mut self, action: Action, shot: &Shot, context: &Context) {
         let result = match action {
             Action::OpenFolder => library::show_in_folder(&shot.file),
-            Action::Edit => Launch::Edit(shot.file.clone()).start().map(drop),
+            Action::Edit => {
+                self.acted = Some(Instant::now());
+                Launch::Edit(shot.file.clone()).start().map(drop)
+            }
             Action::Delete => {
                 self.finish_copying();
                 library::move_to_bin(&shot.file).map(|()| {
                     self.chosen = self.neighbour(shot);
+                    self.acted = Some(Instant::now());
                     self.checked = None;
                     self.message = None;
                 })

@@ -214,7 +214,10 @@ fn draw_stretched(
             let Some((blurred, place)) = &images.blurred else {
                 return Ok(());
             };
-            canvas.inside(&Area::around(from, to).rounded(), || {
+            let mut covered = Area::around(from, to).rounded();
+            covered.right += 1.0;
+            covered.bottom += 1.0;
+            canvas.inside(&covered, || {
                 canvas.draw_bitmap(blurred, place);
                 Ok(())
             })
