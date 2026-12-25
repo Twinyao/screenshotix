@@ -6,11 +6,9 @@ use std::{env, io};
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::style::ScrollStyle;
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Frame, Label, Rect, RichText, ScrollArea, Sense,
-    TextureHandle, ThemePreference, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, pos2,
-    vec2,
+    self, Align2, CursorIcon, Frame, Label, Rect, RichText, ScrollArea, Sense, TextureHandle,
+    ThemePreference, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, pos2, vec2,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use screenshotix::installation::{Installation, Shortcuts};
 use screenshotix::launch::Launch;
 use screenshotix::texts::Texts;
@@ -21,7 +19,7 @@ use crate::style::{
     self, BLACK, Colors, DETAIL_SIZE, FILM, LARGE_SIZE, TITLE_SIZE, YELLOW, bold, regular,
 };
 use crate::widgets::{self, Look};
-use crate::{background, film, logo};
+use crate::{background, film, logo, window};
 
 const LICENSE: &str = include_str!("../LICENSE");
 const FILE_MARK: &str = "setup";
@@ -37,7 +35,6 @@ const FRAME_GAP: f32 = 8.0;
 const MARGIN: f32 = 28.0;
 const FOOTER_HEIGHT: f32 = 72.0;
 const LOGO_SIZE: Vec2 = vec2(128.0, 128.0);
-const SWITCH: Vec2 = vec2(38.0, 22.0);
 const PROGRESS_HEIGHT: f32 = 10.0;
 const PROGRESS_SECONDS: f32 = 1.2;
 const NEEDED_MEGABYTES: u64 = 1024 * 1024;
@@ -89,21 +86,13 @@ pub fn is_wanted() -> bool {
 pub fn show() -> io::Result<()> {
     let installation = Installation::standard()?;
     let size = env::current_exe()?.metadata()?.len();
-    let mut viewport = ViewportBuilder::default()
+    let viewport = ViewportBuilder::default()
         .with_inner_size(WINDOW_SIZE)
         .with_resizable(false)
         .with_decorations(false);
-    if let Some(icon) = logo::icon() {
-        viewport = viewport.with_icon(icon);
-    }
-    let options = eframe::NativeOptions {
-        viewport,
-        centered: true,
-        ..Default::default()
-    };
     eframe::run_native(
         Texts::current().setup.title,
-        options,
+        window::options(viewport),
         Box::new(move |creation| {
             style::dress(&creation.egui_ctx);
             creation.egui_ctx.set_theme(ThemePreference::Dark);
@@ -149,12 +138,7 @@ impl Setup {
         } else {
             soft
         };
-        let center = corner.center();
-        for side in [-1.0, 1.0] {
-            let arm = vec2(4.5, 4.5 * side);
-            ui.painter()
-                .line_segment([center - arm, center + arm], egui::Stroke::new(1.2, ink));
-        }
+        widgets::paint_cross(ui, corner.center(), 4.5, egui::Stroke::new(1.2, ink));
         cross.clicked().then_some(Action::Cancel)
     }
 
@@ -415,11 +399,8 @@ impl Setup {
         if self.is_rounded {
             return;
         }
-        if let Ok(handle) = frame.window_handle()
-            && let RawWindowHandle::Win32(handle) = handle.as_raw()
-        {
-            let window = handle.hwnd.get();
-            win::set_attribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
+        if let Some(handle) = window::handle(frame) {
+            win::set_attribute(handle, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
             self.is_rounded = true;
         }
     }
@@ -469,26 +450,12 @@ fn note(ui: &mut Ui, text: &str) {
 }
 
 fn switch_row(ui: &mut Ui, text: &str, is_on: &mut bool) {
-    let size = vec2(ui.available_width(), 32.0);
-    let (row, response) = ui.allocate_exact_size(size, Sense::click());
-    if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-        *is_on = !*is_on;
-    }
-    let colors = Colors::of(ui);
-    let track = Align2::LEFT_CENTER.align_size_within_rect(SWITCH, row);
-    let share = ui.ctx().animate_bool(ui.scope_id().with(text), *is_on);
-    let mix = |off: Color32, on: Color32| off.lerp_to_gamma(on, share);
-    let radius = SWITCH.y / 2.0;
-    ui.painter()
-        .rect_filled(track, radius, mix(colors.switch, YELLOW));
-    let center = egui::lerp(track.left() + radius..=track.right() - radius, share);
-    ui.painter()
-        .circle_filled(pos2(center, row.center().y), 8.0, mix(colors.ink, BLACK));
-    ui.painter().text(
-        pos2(track.right() + 12.0, row.center().y),
-        Align2::LEFT_CENTER,
-        text,
-        regular(LARGE_SIZE),
-        colors.ink,
-    );
+    let text = RichText::new(text).font(regular(LARGE_SIZE));
+    let is_clicked = ui.horizontal(|ui| {
+        let switch = widgets::switch(ui, *is_on);
+        let label = ui.add(Label::new(text).sense(Sense::click()));
+        let label = label.on_hover_cursor(CursorIcon::PointingHand);
+        switch.clicked() || label.clicked()
+    });
+    *is_on ^= is_clicked.inner;
 }

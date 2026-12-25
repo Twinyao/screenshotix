@@ -6,7 +6,6 @@ use eframe::egui::{
     self, Event, FullOutput, Key, OutputCommand, RawInput, Rect, ThemePreference, Ui, UiBuilder,
     Vec2, ViewportBuilder, ViewportCommand, pos2, vec2,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use screenshotix::agent::{self, Request};
 use screenshotix::icons::Icon;
 use screenshotix::launch::Launch;
@@ -19,7 +18,7 @@ use windows_sys::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE;
 use crate::history::History;
 use crate::preferences::Preferences;
 use crate::style::{self, Colors};
-use crate::{film, logo, widgets};
+use crate::{film, widgets, window};
 
 const WINDOW_SIZE: [f32; 2] = [1010.0, 610.0];
 const SMALLEST_SIZE: [f32; 2] = [760.0, 480.0];
@@ -61,17 +60,12 @@ pub fn show(page: Page) -> eframe::Result {
             context.request_repaint();
         }
     });
-    let mut viewport = ViewportBuilder::default()
+    let viewport = ViewportBuilder::default()
         .with_inner_size(WINDOW_SIZE)
         .with_min_inner_size(SMALLEST_SIZE);
-    if let Some(icon) = logo::icon() {
-        viewport = viewport.with_icon(icon);
-    }
     let options = eframe::NativeOptions {
-        viewport,
-        centered: true,
         clipboard_shortcuts: false,
-        ..Default::default()
+        ..window::options(viewport)
     };
     eframe::run_native(
         NAME,
@@ -152,14 +146,11 @@ impl MainWindow {
         if self.title_theme == Some(theme) {
             return;
         }
-        let Ok(handle) = frame.window_handle() else {
-            return;
-        };
-        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        let Some(handle) = window::handle(frame) else {
             return;
         };
         self.title_theme = Some(theme);
-        repaint_title_bar(handle.hwnd.get(), theme == egui::Theme::Dark);
+        repaint_title_bar(handle, theme == egui::Theme::Dark);
     }
 
     fn show_navigation(&mut self, ui: &mut Ui, area: Rect) {

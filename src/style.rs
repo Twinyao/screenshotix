@@ -1,11 +1,11 @@
-use std::path::Path;
+use std::fs;
 use std::sync::Arc;
-use std::{env, fs};
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, Ui, vec2,
 };
 use screenshotix::color::Color;
+use screenshotix::launch::windows_folder;
 
 pub const YELLOW: Color32 = shade(Color::YELLOW);
 pub const YELLOW_HOVERED: Color32 = shade(Color::YELLOW_HOVERED);
@@ -174,17 +174,14 @@ const fn shade(color: Color) -> Color32 {
 
 fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    let folder = env::var_os("WINDIR").map(|windows| Path::new(&windows).join("Fonts"));
+    let folder = windows_folder().join("Fonts");
     let usual = fonts.families[&FontFamily::Proportional].clone();
     for (family, file) in [
         (FontFamily::Proportional, "segoeui.ttf"),
         (FontFamily::Name(BOLD.into()), "seguisb.ttf"),
     ] {
         let mut names = usual.clone();
-        let bytes = folder
-            .as_ref()
-            .and_then(|folder| fs::read(folder.join(file)).ok());
-        if let Some(bytes) = bytes {
+        if let Ok(bytes) = fs::read(folder.join(file)) {
             let data = Arc::new(FontData::from_owned(bytes));
             fonts.font_data.insert(file.to_owned(), data);
             names.insert(0, file.to_owned());

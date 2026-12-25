@@ -4,8 +4,8 @@ use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
-use std::time::{Duration, Instant};
-use std::{env, fs, io, thread};
+use std::time::Duration;
+use std::{env, fs, io};
 
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile,
@@ -28,19 +28,17 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::launch::{Launch, UNINSTALL_ARGUMENT, windows_folder};
 use crate::settings::Settings;
-use crate::update::{self, VERSION};
+use crate::update::{self, Place, VERSION};
 use crate::win::{self, wide};
-use crate::{NAME, autostart};
+use crate::{NAME, autostart, files};
 
 const PROGRAM_FILE: &str = "screenshotix.exe";
-const LEFTOVER_FILES: [&str; 2] = ["screenshotix.new.exe", "screenshotix.old.exe"];
 const PROGRAMS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 const PUBLISHER: &str = "Twinyao";
 const PAGE: &str = "https://github.com/Twinyao/screenshotix";
 const CHUNK_SIZE: usize = 64 * 1024;
 const REPLACING_LIMIT: Duration = Duration::from_secs(5);
 const CLEANING_LIMIT: Duration = Duration::from_secs(20);
-const REPLACING_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
 pub struct Shortcuts {
@@ -81,11 +79,11 @@ impl Installation {
         go_on: impl FnMut(usize) -> bool,
     ) -> io::Result<()> {
         let program = self.program();
-        let next = program.with_extension("new.exe");
+        let next = Place::of(program.clone()).next;
         fs::create_dir_all(&self.folder)?;
         let result = copy(source, &next, go_on).and_then(|()| {
             update::close_running();
-            replace(&next, &program)
+            files::retry(REPLACING_LIMIT, || fs::rename(&next, &program))
         });
         if result.is_err() {
             let _ = fs::remove_file(&next);
@@ -100,8 +98,8 @@ impl Installation {
     pub fn uninstall(&self) -> io::Result<PathBuf> {
         update::close_running();
         autostart::set(false, &self.program())?;
-        remove_if_exists(&self.menu_shortcut)?;
-        remove_if_exists(&self.desktop_shortcut)?;
+        files::remove_if_exists(&self.menu_shortcut)?;
+        files::remove_if_exists(&self.desktop_shortcut)?;
         Settings::forget(&Settings::file())?;
         let moved = self.remove_files()?;
         let is_absent = [ERROR_SUCCESS, ERROR_FILE_NOT_FOUND];
@@ -121,10 +119,10 @@ impl Installation {
     }
 
     fn remove_files(&self) -> io::Result<PathBuf> {
-        for name in LEFTOVER_FILES {
-            remove_if_exists(&self.folder.join(name))?;
-        }
         let program = self.program();
+        let place = Place::of(program.clone());
+        files::remove_if_exists(&place.next)?;
+        files::remove_if_exists(&place.previous)?;
         let moved = env::temp_dir().join(format!("screenshotix-{}.exe", process::id()));
         if fs::rename(&program, &moved).is_err() {
             return Ok(program);
@@ -135,7 +133,7 @@ impl Installation {
 
     fn place_shortcut(&self, shortcut: &Path, is_wanted: bool) -> io::Result<()> {
         if !is_wanted {
-            return remove_if_exists(shortcut);
+            return files::remove_if_exists(shortcut);
         }
         win::start_com();
         let program = self.program();
@@ -212,24 +210,6 @@ fn copy(source: &Path, target: &Path, mut go_on: impl FnMut(usize) -> bool) -> i
     }
 }
 
-fn replace(next: &Path, program: &Path) -> io::Result<()> {
-    let end = Instant::now() + REPLACING_LIMIT;
-    loop {
-        let result = fs::rename(next, program);
-        if result.is_ok() || Instant::now() > end {
-            return result;
-        }
-        thread::sleep(REPLACING_POLL);
-    }
-}
-
-fn remove_if_exists(file: &Path) -> io::Result<()> {
-    match fs::remove_file(file) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
-}
-
 pub fn remove_after_exit(program: &Path) -> io::Result<()> {
     let cleaner = env::temp_dir().join(format!("screenshotix-{}-cleaner.exe", process::id()));
     fs::copy(program, &cleaner)?;
@@ -246,13 +226,7 @@ pub fn remove_after_exit(program: &Path) -> io::Result<()> {
 }
 
 pub fn clean(program: &Path) -> io::Result<()> {
-    let end = Instant::now() + CLEANING_LIMIT;
-    while let Err(error) = remove_if_exists(program) {
-        if Instant::now() > end {
-            return Err(error);
-        }
-        thread::sleep(REPLACING_POLL);
-    }
+    files::retry(CLEANING_LIMIT, || files::remove_if_exists(program))?;
     if let Some(folder) = program.parent()
         && folder.ends_with(NAME)
     {
@@ -321,7 +295,7 @@ mod tests {
             registry: HKEY_CURRENT_USER,
         };
         fs::create_dir_all(&place.folder).unwrap();
-        let next = place.program().with_extension("new.exe");
+        let next = Place::of(place.program()).next;
 
         let result = copy(&source, &next, |percent| percent < 50);
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
@@ -332,7 +306,7 @@ mod tests {
             true
         })
         .unwrap();
-        replace(&next, &place.program()).unwrap();
+        fs::rename(&next, place.program()).unwrap();
         assert_eq!(last, 100);
         assert_eq!(fs::read(place.program()).unwrap(), bytes);
 

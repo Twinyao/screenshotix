@@ -61,23 +61,22 @@ pub fn show_error(error: &io::Error) {
 }
 
 pub(crate) fn show_error_over(owner: HWND, error: &io::Error) {
-    let text = wide(Texts::current().failure(error));
-    let style = MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST;
-    unsafe { MessageBoxW(owner, text.as_ptr(), wide(NAME).as_ptr(), style) };
+    let text = Texts::current().failure(error);
+    show_message(owner, &text, MB_ICONERROR | MB_TOPMOST);
 }
 
 pub fn ask(question: &str) -> bool {
-    show_message(question, MB_ICONQUESTION | MB_YESNO) == IDYES
+    show_message(null_mut(), question, MB_ICONQUESTION | MB_YESNO) == IDYES
 }
 
 pub fn tell(message: &str) {
-    show_message(message, MB_ICONINFORMATION);
+    show_message(null_mut(), message, MB_ICONINFORMATION);
 }
 
-fn show_message(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+fn show_message(owner: HWND, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let text = wide(text);
     let style = style | MB_SETFOREGROUND;
-    unsafe { MessageBoxW(null_mut(), text.as_ptr(), wide(NAME).as_ptr(), style) }
+    unsafe { MessageBoxW(owner, text.as_ptr(), wide(NAME).as_ptr(), style) }
 }
 
 pub fn start_com() {

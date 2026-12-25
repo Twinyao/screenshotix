@@ -136,12 +136,7 @@ fn cross(ui: &Ui, field: &Response) -> Response {
         colors.switch
     };
     ui.painter().rect_filled(area, 5.0, plate);
-    let stroke = Stroke::new(2.0, colors.panel);
-    for side in [-1.0, 1.0] {
-        let arm = vec2(CROSS_ARM, CROSS_ARM * side);
-        ui.painter()
-            .line_segment([center - arm, center + arm], stroke);
-    }
+    paint_cross(ui, center, CROSS_ARM, Stroke::new(2.0, colors.panel));
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -206,6 +201,14 @@ pub fn paint_title(ui: &Ui, area: Rect, margin: f32, title: &str) {
         bold(TITLE_SIZE),
         Colors::of(ui).ink,
     );
+}
+
+pub fn paint_cross(ui: &Ui, center: Pos2, arm: f32, stroke: Stroke) {
+    for side in [-1.0, 1.0] {
+        let arm = vec2(arm, arm * side);
+        ui.painter()
+            .line_segment([center - arm, center + arm], stroke);
+    }
 }
 
 pub fn paint_ring(ui: &Ui, area: Rect) {

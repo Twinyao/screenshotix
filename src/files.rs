@@ -1,5 +1,8 @@
 use std::path::Path;
-use std::{fs, io, process};
+use std::time::{Duration, Instant};
+use std::{fs, io, process, thread};
+
+const RETRY_POLL: Duration = Duration::from_millis(100);
 
 pub fn replace(
     file: &Path,
@@ -15,6 +18,24 @@ pub fn replace(
         let _ = fs::remove_file(&draft);
     }
     result
+}
+
+pub fn remove_if_exists(file: &Path) -> io::Result<()> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+pub fn retry(limit: Duration, mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    let end = Instant::now() + limit;
+    loop {
+        let result = action();
+        if result.is_ok() || Instant::now() > end {
+            return result;
+        }
+        thread::sleep(RETRY_POLL);
+    }
 }
 
 #[cfg(test)]
@@ -42,5 +63,24 @@ mod tests {
         assert!(replace(&file, b"new", refuse).is_err());
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn busy_file_is_tried_until_it_is_free_or_the_time_is_over() {
+        let mut attempts = 0;
+        let result = retry(Duration::from_secs(5), || {
+            attempts += 1;
+            free_after_two(attempts)
+        });
+        assert!(result.is_ok());
+        assert_eq!(attempts, 2);
+        assert!(retry(Duration::ZERO, || free_after_two(0)).is_err());
+    }
+
+    fn free_after_two(attempts: usize) -> io::Result<()> {
+        if attempts > 1 {
+            return Ok(());
+        }
+        Err(io::ErrorKind::PermissionDenied.into())
     }
 }

@@ -14,6 +14,7 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
 };
 
+use crate::files;
 use crate::launch::Launch;
 use crate::texts::Texts;
 use crate::win::{self, wide};
@@ -107,17 +108,11 @@ pub fn close_running() {
 
 pub fn finish() {
     close_running();
-    let end = Instant::now() + CLOSING_LIMIT;
-    while remove_previous().is_err() && Instant::now() < end {
-        thread::sleep(CLOSING_POLL);
-    }
+    let _ = files::retry(CLOSING_LIMIT, remove_previous);
 }
 
 pub fn remove_previous() -> io::Result<()> {
-    match fs::remove_file(Place::of(env::current_exe()?).previous) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
+    files::remove_if_exists(&Place::of(env::current_exe()?).previous)
 }
 
 fn wait_for_failure(mut successor: Child) -> io::Error {
@@ -141,14 +136,14 @@ fn is_genuine(keys: &[&str], program: &[u8], signature: &[u8], version: &str) ->
     is_signed && signature.trusted_comment() == format!("screenshotix {version}")
 }
 
-struct Place {
+pub(crate) struct Place {
     program: PathBuf,
-    next: PathBuf,
-    previous: PathBuf,
+    pub(crate) next: PathBuf,
+    pub(crate) previous: PathBuf,
 }
 
 impl Place {
-    fn of(program: PathBuf) -> Self {
+    pub(crate) fn of(program: PathBuf) -> Self {
         Self {
             next: program.with_extension("new.exe"),
             previous: program.with_extension("old.exe"),

@@ -10,6 +10,7 @@ mod preferences;
 mod setup;
 mod style;
 mod widgets;
+mod window;
 
 use std::ffi::OsString;
 use std::process::ExitCode;
