@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::time::Duration;
-use std::{io, thread};
+use std::{env, io, thread};
 
 use crate::canvas::Graphics;
 use crate::desktop::{self, Window};
@@ -185,7 +185,8 @@ fn remember(editor: &Editor, settings: &Settings, format: Format) {
     let is_same = editor.pen == settings.pen
         && editor.recent_colors == settings.recent_colors
         && format == settings.format;
-    if is_same {
+    let is_removed = env::current_exe().is_ok_and(|program| !program.exists());
+    if is_same || is_removed {
         return;
     }
     let _ = Settings::update(&Settings::file(), |stored| {

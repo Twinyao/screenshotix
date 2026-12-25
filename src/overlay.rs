@@ -8,9 +8,8 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::DWMWA_TRANSITIONS_FORCEDISABLED;
 use windows_sys::Win32::Graphics::Gdi::ValidateRect;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetCapture, UnregisterHotKey,
-    VK_BACK, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_HOME, VK_LBUTTON, VK_LEFT, VK_MENU,
-    VK_RETURN, VK_RIGHT,
+    GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE,
+    VK_HOME, VK_LBUTTON, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowRect, HWND_TOPMOST,
@@ -31,7 +30,6 @@ use crate::painter::{self, Images};
 use crate::{capture, clipboard, printing, win};
 
 const WINDOW_CLASS: &str = "ScreenshotixOverlay";
-const ESCAPE_HOTKEY_ID: i32 = 1;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Input {
@@ -109,21 +107,19 @@ impl OverlayWindow {
                 ShowWindow(self.0, SW_SHOW);
                 SetForegroundWindow(self.0);
             },
-            Purpose::Pick => unsafe {
-                RegisterHotKey(self.0, ESCAPE_HOTKEY_ID, MOD_NOREPEAT, VK_ESCAPE.into());
+            Purpose::Pick => {
+                win::hold_escape(self.0);
                 let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
-                SetWindowPos(self.0, HWND_TOPMOST, 0, 0, 0, 0, flags);
-            },
+                unsafe { SetWindowPos(self.0, HWND_TOPMOST, 0, 0, 0, 0, flags) };
+            }
         }
     }
 }
 
 impl Drop for OverlayWindow {
     fn drop(&mut self) {
-        unsafe {
-            UnregisterHotKey(self.0, ESCAPE_HOTKEY_ID);
-            DestroyWindow(self.0);
-        }
+        win::release_escape(self.0);
+        unsafe { DestroyWindow(self.0) };
         INPUTS.with_borrow_mut(VecDeque::clear);
     }
 }

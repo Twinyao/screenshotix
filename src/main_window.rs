@@ -45,6 +45,7 @@ struct MainWindow {
     requests: Receiver<pages::Request>,
     title_theme: Option<egui::Theme>,
     was_focused: bool,
+    size: Vec2,
 }
 
 pub fn show(page: Page) -> eframe::Result {
@@ -91,6 +92,7 @@ impl MainWindow {
             requests,
             title_theme: None,
             was_focused: true,
+            size: WINDOW_SIZE.into(),
         };
         window.open(page, context);
         window.apply_theme(context);
@@ -150,7 +152,26 @@ impl MainWindow {
             return;
         };
         self.title_theme = Some(theme);
-        repaint_title_bar(handle, theme == egui::Theme::Dark);
+        let is_dark = theme == egui::Theme::Dark;
+        win::set_attribute(handle, DWMWA_USE_IMMERSIVE_DARK_MODE, is_dark);
+    }
+
+    fn restore_lost_size(&mut self, context: &egui::Context) {
+        let size = context.input(|input| {
+            let viewport = input.viewport();
+            let is_usual = viewport.minimized != Some(true) && viewport.maximized != Some(true);
+            viewport
+                .inner_rect
+                .filter(|_| is_usual)
+                .map(|area| area.size())
+        });
+        match size {
+            Some(size) if size.x < SMALLEST_SIZE[0] / 2.0 => {
+                context.send_viewport_cmd(ViewportCommand::InnerSize(self.size));
+            }
+            Some(size) => self.size = size,
+            None => {}
+        }
     }
 
     fn show_navigation(&mut self, ui: &mut Ui, area: Rect) {
@@ -212,6 +233,7 @@ impl eframe::App for MainWindow {
         self.answer_requests(context);
         self.read_settings_after_return(context);
         self.follow_theme_in_title_bar(context, frame);
+        self.restore_lost_size(context);
         self.preferences
             .run_pending_steps(context, &mut self.settings);
         self.apply_theme(context);
@@ -270,12 +292,6 @@ fn clipboard_command(event: &Event, read_text: impl FnOnce() -> Option<String>) 
         (Key::X, true, _) | (Key::Delete, _, true) => Some(Event::Cut),
         (Key::V, true, _) | (Key::Insert, _, true) => read_text().map(Event::Paste),
         _ => None,
-    }
-}
-
-fn repaint_title_bar(window: isize, is_dark: bool) {
-    for value in [!is_dark, is_dark] {
-        win::set_attribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, value);
     }
 }
 

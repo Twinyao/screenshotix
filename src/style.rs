@@ -2,7 +2,8 @@ use std::fs;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, Ui, vec2,
+    self, Color32, CornerRadius, FallbackRequest, FontData, FontDefinitions, FontFamily, FontId,
+    FontInsert, Stroke, Ui, vec2,
 };
 use screenshotix::color::Color;
 use screenshotix::launch::windows_folder;
@@ -122,6 +123,7 @@ pub fn regular(size: f32) -> FontId {
 
 pub fn dress(context: &egui::Context) {
     context.set_fonts(fonts());
+    context.add_font_provider(Arc::new(spare_font));
     context.options_mut(|options| {
         options.quit_shortcuts.clear();
         options.zoom_with_keyboard = false;
@@ -174,19 +176,42 @@ const fn shade(color: Color) -> Color32 {
 
 fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    let folder = windows_folder().join("Fonts");
     let usual = fonts.families[&FontFamily::Proportional].clone();
     for (family, file) in [
         (FontFamily::Proportional, "segoeui.ttf"),
         (FontFamily::Name(BOLD.into()), "seguisb.ttf"),
     ] {
         let mut names = usual.clone();
-        if let Ok(bytes) = fs::read(folder.join(file)) {
-            let data = Arc::new(FontData::from_owned(bytes));
+        if let Some(data) = windows_font(file) {
+            let data = Arc::new(data);
             fonts.font_data.insert(file.to_owned(), data);
             names.insert(0, file.to_owned());
         }
         fonts.families.insert(family, names);
     }
     fonts
+}
+
+fn windows_font(file: &str) -> Option<FontData> {
+    let file = windows_folder().join("Fonts").join(file);
+    fs::read(file).ok().map(FontData::from_owned)
+}
+
+fn spare_font(request: &FallbackRequest<'_>) -> Option<FontInsert> {
+    let files: &[&str] = match request.cluster.chars().next()? {
+        '\u{0900}'..='\u{0DFF}' => &["Nirmala.ttc", "Nirmala.ttf"],
+        '\u{0E00}'..='\u{0EFF}' | '\u{1780}'..='\u{17FF}' => &["LeelawUI.ttf"],
+        '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7FF}' => {
+            &["malgun.ttf"]
+        }
+        '\u{2E80}'..='\u{9FFF}'
+        | '\u{F900}'..='\u{FAFF}'
+        | '\u{FF00}'..='\u{FFEF}'
+        | '\u{20000}'..='\u{3FFFF}' => &["msyh.ttc"],
+        _ => &["seguisym.ttf"],
+    };
+    files.iter().find_map(|file| {
+        let data = windows_font(file)?;
+        Some(FontInsert::new(file, data, Vec::new()))
+    })
 }

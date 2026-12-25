@@ -25,6 +25,8 @@ const LONGEST_NAME: usize = 150;
 const LONGEST_TITLE: usize = 100;
 const LONGEST_PATH: usize = MAX_PATH as usize - " (999).png\0".len();
 const SEPARATORS: [char; 6] = [' ', '-', '–', '—', '·', ','];
+const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+const PORTS: [&str; 2] = ["COM", "LPT"];
 const FALLBACK_NAME: &str = "screenshot";
 const TICKS_PER_SECOND: u64 = 10_000_000;
 const SECONDS_BEFORE_UNIX: u64 = 11_644_473_600;
@@ -115,9 +117,22 @@ pub fn file_name(template: &str, title: &str, moment: &Moment) -> String {
     let name = name.trim().trim_end_matches('.');
     if name.is_empty() {
         FALLBACK_NAME.to_owned()
+    } else if is_device(name) {
+        format!("_{name}")
     } else {
         name.to_owned()
     }
+}
+
+fn is_device(name: &str) -> bool {
+    let start = name.split('.').next().unwrap_or_default();
+    let start = start.trim_end().to_uppercase();
+    let is_port = |port: &&str| {
+        start
+            .strip_prefix(*port)
+            .is_some_and(|number| matches!(number.as_bytes(), [b'0'..=b'9']))
+    };
+    DEVICES.contains(&start.as_str()) || PORTS.iter().any(is_port)
 }
 
 fn short_title(title: &str) -> String {
@@ -335,6 +350,20 @@ mod tests {
         assert!(name.chars().count() <= LONGEST_TITLE + 9);
         let name = file_name("{имя}", &"а".repeat(300), &MOMENT);
         assert_eq!(name.chars().count(), LONGEST_TITLE);
+    }
+
+    #[test]
+    fn name_of_a_device_is_changed() {
+        for (title, expected) in [
+            ("CON", "_CON"),
+            ("nul", "_nul"),
+            ("Com1.txt", "_Com1.txt"),
+            ("Console", "Console"),
+            ("COM", "COM"),
+            ("COM10", "COM10"),
+        ] {
+            assert_eq!(file_name("{имя}", title, &MOMENT), expected);
+        }
     }
 
     #[test]

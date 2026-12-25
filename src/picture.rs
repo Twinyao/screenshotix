@@ -58,6 +58,41 @@ impl Picture {
         }
     }
 
+    pub const fn upright_size((width, height): (u32, u32), orientation: u16) -> (u32, u32) {
+        match orientation {
+            5..=8 => (height, width),
+            _ => (width, height),
+        }
+    }
+
+    pub fn upright(self, orientation: u16) -> Self {
+        if !matches!(orientation, 2..=8) {
+            return self;
+        }
+        let (right, bottom) = (self.width - 1, self.height - 1);
+        let (width, height) = Self::upright_size((self.width, self.height), orientation);
+        let mut pixels = Vec::with_capacity(self.pixels.len());
+        for y in 0..height {
+            for x in 0..width {
+                let (from_x, from_y) = match orientation {
+                    2 => (right - x, y),
+                    3 => (right - x, bottom - y),
+                    4 => (x, bottom - y),
+                    5 => (y, x),
+                    6 => (y, bottom - x),
+                    7 => (right - y, bottom - x),
+                    _ => (right - y, x),
+                };
+                pixels.extend(self.pixel(from_x, from_y));
+            }
+        }
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+
     pub fn blurred(&self) -> Self {
         self.shrunk().softened()
     }
@@ -143,6 +178,26 @@ mod tests {
     fn crop_outside_the_picture_is_cut() {
         let part = numbered(10, 10).cropped(&Area::sized(8.0, -5.0, 40.0, 7.0));
         assert_eq!((part.width, part.height), (2, 2));
+    }
+
+    #[test]
+    fn photo_is_turned_by_its_orientation() {
+        for (orientation, width, expected) in [
+            (0, 2, [0, 1, 2, 3, 4, 5]),
+            (1, 2, [0, 1, 2, 3, 4, 5]),
+            (2, 2, [1, 0, 3, 2, 5, 4]),
+            (3, 2, [5, 4, 3, 2, 1, 0]),
+            (4, 2, [4, 5, 2, 3, 0, 1]),
+            (5, 3, [0, 2, 4, 1, 3, 5]),
+            (6, 3, [4, 2, 0, 5, 3, 1]),
+            (7, 3, [5, 3, 1, 4, 2, 0]),
+            (8, 3, [1, 3, 5, 0, 2, 4]),
+        ] {
+            let turned = numbered(2, 3).upright(orientation);
+            assert_eq!((turned.width, turned.height), (width, 6 / width));
+            let numbers: Vec<u8> = turned.pixels.iter().copied().step_by(4).collect();
+            assert_eq!(numbers, expected, "{orientation}");
+        }
     }
 
     #[test]

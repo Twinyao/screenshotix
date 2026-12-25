@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ptr::null_mut;
 use std::time::Duration;
 use std::{io, mem, thread};
 
@@ -16,6 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::capture;
 use crate::geometry::Bounds;
 use crate::picture::{PIXEL_BYTES, Picture};
+use crate::win;
 
 const SCROLLBAR: usize = 48;
 const STRIPS: usize = 16;
@@ -175,7 +177,9 @@ impl Roll {
 pub fn capture(bounds: &Bounds) -> io::Result<Picture> {
     take_escape();
     let previous = capture::cursor();
+    win::hold_escape(null_mut());
     let result = scroll_through(bounds);
+    win::release_escape(null_mut());
     move_cursor(previous);
     result
 }

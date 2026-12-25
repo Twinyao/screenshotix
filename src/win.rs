@@ -8,7 +8,9 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HINSTANCE, HWND, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetDoubleClickTime, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CS_DBLCLKS, CreateWindowExW, FindWindowW, IDYES,
     MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
@@ -21,6 +23,7 @@ use crate::geometry::Bounds;
 use crate::texts::Texts;
 
 pub const USUAL_DPI: f32 = USER_DEFAULT_SCREEN_DPI as f32;
+const ESCAPE_HOTKEY_ID: i32 = 1;
 
 pub fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
     text.as_ref().encode_wide().chain([0]).collect()
@@ -110,6 +113,14 @@ pub fn set_attribute(window: isize, attribute: DWMWINDOWATTRIBUTE, value: impl I
     let value: i32 = value.into();
     let size = size_of_val(&value) as u32;
     unsafe { DwmSetWindowAttribute(window, attribute as u32, (&raw const value).cast(), size) };
+}
+
+pub(crate) fn hold_escape(window: HWND) {
+    unsafe { RegisterHotKey(window, ESCAPE_HOTKEY_ID, MOD_NOREPEAT, VK_ESCAPE.into()) };
+}
+
+pub(crate) fn release_escape(window: HWND) {
+    unsafe { UnregisterHotKey(window, ESCAPE_HOTKEY_ID) };
 }
 
 pub fn create_hidden_window(class: &str, procedure: WNDPROC) -> io::Result<HWND> {
