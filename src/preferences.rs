@@ -14,6 +14,7 @@ use screenshotix::pages::Page;
 use screenshotix::settings::{AfterShot, Format, Mode, Settings, Theme};
 use screenshotix::texts::{Language, Texts};
 use screenshotix::{NAME, autostart, win};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{
     FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem,
@@ -21,8 +22,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows_core::{HSTRING, Result};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, VK_CONTROL,
-    VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    GetActiveWindow, GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN,
+    VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 
 use crate::about::About;
@@ -440,13 +441,14 @@ fn switch_row(ui: &mut Ui, title: &str, note: Note<'_>, is_on: bool) -> bool {
 }
 
 fn choose_folder(current: PathBuf, context: &Context) -> Receiver<Option<PathBuf>> {
+    let window = unsafe { GetActiveWindow() } as isize;
     background::run(context, move || {
         win::start_com();
-        ask_for_folder(&current).ok()
+        ask_for_folder(&current, window).ok()
     })
 }
 
-fn ask_for_folder(current: &Path) -> Result<PathBuf> {
+fn ask_for_folder(current: &Path, window: isize) -> Result<PathBuf> {
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
@@ -455,7 +457,7 @@ fn ask_for_folder(current: &Path) -> Result<PathBuf> {
         if let Ok(start) = start {
             dialog.SetFolder(&start)?;
         }
-        dialog.Show(None)?;
+        dialog.Show(Some(HWND(window as *mut _)))?;
         let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
         let folder = PathBuf::from(path.to_string().unwrap_or_default());
         CoTaskMemFree(Some(path.0.cast()));
