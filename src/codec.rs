@@ -98,11 +98,7 @@ pub fn thumbnail(file: &Path, cover: Cover) -> Result<(Picture, (u32, u32))> {
     let frame = first_frame(file)?;
     let (width, height) = frame_size(&frame)?;
     let orientation = orientation(&frame);
-    let size = if Picture::is_sideways(orientation) {
-        (height, width)
-    } else {
-        (width, height)
-    };
+    let size = Picture::upright_size((width, height), orientation);
     let scale = cover.scale(size);
     let small_width = ((f64::from(width) * scale).round() as u32).max(1);
     let small_height = ((f64::from(height) * scale).round() as u32).max(1);

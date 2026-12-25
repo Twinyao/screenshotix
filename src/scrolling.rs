@@ -6,8 +6,8 @@ use std::{io, mem, thread};
 
 use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOD_NOREPEAT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
-    RegisterHotKey, SendInput, UnregisterHotKey, VK_ESCAPE,
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
+    VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, SPI_GETWHEELSCROLLLINES, SetCursorPos, SystemParametersInfoW, WHEEL_DELTA,
@@ -17,8 +17,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::capture;
 use crate::geometry::Bounds;
 use crate::picture::{PIXEL_BYTES, Picture};
+use crate::win;
 
-const ESCAPE_HOTKEY_ID: i32 = 1;
 const SCROLLBAR: usize = 48;
 const STRIPS: usize = 16;
 const FEWEST_MATCHES: i64 = 12;
@@ -177,9 +177,9 @@ impl Roll {
 pub fn capture(bounds: &Bounds) -> io::Result<Picture> {
     take_escape();
     let previous = capture::cursor();
-    unsafe { RegisterHotKey(null_mut(), ESCAPE_HOTKEY_ID, MOD_NOREPEAT, VK_ESCAPE.into()) };
+    win::hold_escape(null_mut());
     let result = scroll_through(bounds);
-    unsafe { UnregisterHotKey(null_mut(), ESCAPE_HOTKEY_ID) };
+    win::release_escape(null_mut());
     move_cursor(previous);
     result
 }

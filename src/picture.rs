@@ -58,8 +58,11 @@ impl Picture {
         }
     }
 
-    pub const fn is_sideways(orientation: u16) -> bool {
-        matches!(orientation, 5..=8)
+    pub const fn upright_size((width, height): (u32, u32), orientation: u16) -> (u32, u32) {
+        match orientation {
+            5..=8 => (height, width),
+            _ => (width, height),
+        }
     }
 
     pub fn upright(self, orientation: u16) -> Self {
@@ -67,11 +70,7 @@ impl Picture {
             return self;
         }
         let (right, bottom) = (self.width - 1, self.height - 1);
-        let (width, height) = if Self::is_sideways(orientation) {
-            (self.height, self.width)
-        } else {
-            (self.width, self.height)
-        };
+        let (width, height) = Self::upright_size((self.width, self.height), orientation);
         let mut pixels = Vec::with_capacity(self.pixels.len());
         for y in 0..height {
             for x in 0..width {
