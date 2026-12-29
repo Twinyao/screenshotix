@@ -30,7 +30,7 @@ pub fn all_screens() -> Bounds {
     }
 }
 
-pub fn screens(origin: &Bounds) -> Vec<Screen> {
+pub fn monitors() -> Vec<HMONITOR> {
     let mut monitors: Vec<HMONITOR> = Vec::new();
     unsafe {
         EnumDisplayMonitors(
@@ -40,7 +40,11 @@ pub fn screens(origin: &Bounds) -> Vec<Screen> {
             (&raw mut monitors) as LPARAM,
         )
     };
-    let mut screens: Vec<Screen> = monitors
+    monitors
+}
+
+pub fn screens(origin: &Bounds) -> Vec<Screen> {
+    let mut screens: Vec<Screen> = monitors()
         .into_iter()
         .map(|monitor| Screen {
             area: monitor_bounds(monitor).relative_to(origin),
@@ -71,18 +75,7 @@ pub fn grab(bounds: &Bounds, is_cursor_shown: bool) -> io::Result<Picture> {
     if bounds.is_empty() {
         return Err(io::Error::from_raw_os_error(ERROR_INVALID_PARAMETER as i32));
     }
-    let format = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: bounds.width,
-            biHeight: -bounds.height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+    let format = picture_format(bounds.width, bounds.height);
     unsafe {
         let screen = GetDC(null_mut());
         let memory = CreateCompatibleDC(screen);
@@ -131,6 +124,21 @@ pub fn grab(bounds: &Bounds, is_cursor_shown: bool) -> io::Result<Picture> {
     }
 }
 
+pub(crate) fn picture_format(width: i32, height: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 fn draw_cursor(canvas: HDC, bounds: &Bounds) {
     let mut info = CURSORINFO {
         cbSize: size_of::<CURSORINFO>() as u32,
@@ -169,7 +177,7 @@ fn monitor_bounds(monitor: HMONITOR) -> Bounds {
     win::bounds_of(&info.rcMonitor)
 }
 
-fn scale_of(monitor: HMONITOR) -> f32 {
+pub fn scale_of(monitor: HMONITOR) -> f32 {
     let (mut x, mut y) = (0, 0);
     let status = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut x, &raw mut y) };
     if status < 0 || x == 0 {

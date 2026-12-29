@@ -4,14 +4,14 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    Align, Align2, ComboBox, Context, Label, Layout, Rect, RichText, ScrollArea, Sense, Stroke,
-    TextEdit, Ui, UiBuilder, pos2, vec2,
+    Align, Align2, ComboBox, Context, FontSelection, Layout, Rect, RichText, ScrollArea, Sense,
+    Stroke, TextEdit, TextWrapMode, Ui, UiBuilder, WidgetText, pos2, vec2,
 };
 use screenshotix::agent::{self, Request};
 use screenshotix::hotkey::{Hotkey, known_keys};
 use screenshotix::library::{self, Moment};
 use screenshotix::pages::Page;
-use screenshotix::settings::{AfterShot, Format, Mode, Settings, Theme};
+use screenshotix::settings::{Action, AfterShot, Format, Mode, Settings, Theme};
 use screenshotix::texts::{Language, Texts};
 use screenshotix::{NAME, autostart, win};
 use windows::Win32::Foundation::HWND;
@@ -28,12 +28,14 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 
 use crate::about::About;
 use crate::background;
-use crate::style::{Colors, DETAIL_SIZE, ERROR, LARGE_SIZE, regular};
+use crate::style::{Colors, DETAIL_SIZE, ERROR, LARGE_SIZE, bold, regular};
 use crate::widgets::{self, Field, FieldClick, Look};
 
 const MARGIN: f32 = 28.0;
 const ROW_HEIGHT: f32 = 56.0;
+const LINE_HEIGHT: f32 = 20.0;
 const HINT_GAP: f32 = 9.0;
+const GROUP_SPACE: f32 = 16.0;
 const RECORDING_LIMIT: Duration = Duration::from_secs(12);
 const RECORDING_POLL: Duration = Duration::from_millis(20);
 
@@ -49,11 +51,26 @@ enum Tab {
 enum Note<'a> {
     None,
     Detail(&'a str),
+    Error(&'a str),
     Hint(&'a str),
 }
 
+struct Fault {
+    action: Option<Action>,
+    text: String,
+}
+
+impl Fault {
+    fn of_page(error: &impl ToString) -> Self {
+        Self {
+            action: None,
+            text: error.to_string(),
+        }
+    }
+}
+
 struct Recording {
-    mode: Mode,
+    action: Action,
     started: Instant,
     is_ready: bool,
 }
@@ -65,7 +82,7 @@ pub struct Preferences {
     is_autostart: bool,
     folder_choice: Option<Receiver<Option<PathBuf>>>,
     about: About,
-    error: Option<String>,
+    error: Option<Fault>,
 }
 
 impl Preferences {
@@ -111,10 +128,8 @@ impl Preferences {
 
     pub fn show(&mut self, ui: &mut Ui, area: Rect, settings: &mut Settings) {
         let texts = Texts::current();
-        let inner = Rect::from_min_max(
-            pos2(area.left() + MARGIN, area.top() + 14.0),
-            pos2(area.right() - MARGIN, area.bottom()),
-        );
+        let inner = Rect::from_min_max(pos2(area.left() + MARGIN, area.top() + 14.0), area.max);
+        let width = inner.width() - MARGIN;
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -139,15 +154,16 @@ impl Preferences {
             ui.add_space(4.0);
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
+                ui.set_max_width(width);
                 match self.tab {
                     Tab::General => self.show_general(ui, settings),
                     Tab::Shots => self.show_shots(ui, settings),
                     Tab::Hotkeys => self.show_hotkeys(ui, settings),
                     Tab::About => self.about.show(ui),
                 }
-                if let Some(error) = &self.error {
+                if let Some(Fault { action: None, text }) = &self.error {
                     ui.add_space(12.0);
-                    ui.colored_label(ERROR, error);
+                    ui.colored_label(ERROR, text);
                 }
             });
         });
@@ -179,7 +195,7 @@ impl Preferences {
         if is_clicked {
             let program = env::current_exe().unwrap_or_default();
             let result = autostart::set(!self.is_autostart, &program);
-            self.error = result.err().map(|error| error.to_string());
+            self.error = result.err().map(|error| Fault::of_page(&error));
             self.is_autostart = autostart::is_enabled();
         }
         let hint = Note::Hint(texts.quiet_mode_hint);
@@ -261,27 +277,43 @@ impl Preferences {
 
     fn show_hotkeys(&mut self, ui: &mut Ui, settings: &mut Settings) {
         let texts = Texts::current();
-        for mode in Mode::ALL {
-            let recorded = self.recording.as_ref().map(|recording| recording.mode);
-            let is_recorded = recorded == Some(mode);
-            let hotkey = settings.hotkeys.get(mode).filter(|_| !is_recorded);
-            let field = match hotkey {
-                Some(hotkey) => Field::Filled(hotkey.to_string()),
-                None if is_recorded => Field::Active(texts.press_keys),
-                None => Field::Empty(texts.no_hotkey),
-            };
-            let click = row(ui, texts.modes[mode as usize], Note::None, |ui| {
-                widgets::field(ui, &field)
-            });
-            match click {
-                Some(FieldClick::Cross) => {
-                    self.stop_recording();
-                    self.change(settings, |settings| settings.hotkeys.set(mode, None));
-                    self.is_reload_pending = true;
-                }
-                Some(FieldClick::Field) if !is_recorded => self.start_recording(mode),
-                _ => {}
+        let video = &texts.video;
+        let shots = Mode::ALL.map(|mode| (Action::Shoot(mode), texts.modes[mode as usize]));
+        let videos = [
+            (Action::Record, video.start_or_stop),
+            (Action::RecordSame, video.same_region),
+            (Action::Pause, video.pause),
+        ];
+        let [shot_title, video_title] = video.sides;
+        for (title, hotkeys) in [(shot_title, &shots[..]), (video_title, &videos)] {
+            show_group_title(ui, title);
+            for (action, name) in hotkeys {
+                self.show_hotkey(ui, settings, *action, name);
             }
+        }
+    }
+
+    fn show_hotkey(&mut self, ui: &mut Ui, settings: &mut Settings, action: Action, name: &str) {
+        let texts = Texts::current();
+        let recorded = self.recording.as_ref().map(|recording| recording.action);
+        let is_recorded = recorded == Some(action);
+        let hotkey = settings.hotkeys.get(action).filter(|_| !is_recorded);
+        let field = match hotkey {
+            Some(hotkey) => Field::Filled(hotkey.to_string()),
+            None if is_recorded => Field::Active(texts.press_keys),
+            None => Field::Empty(texts.no_hotkey),
+        };
+        let error = self.error.as_ref();
+        let error = error.filter(|error| error.action == Some(action));
+        let note = error.map_or(Note::None, |error| Note::Error(&error.text));
+        match row(ui, name, note, |ui| widgets::field(ui, &field)) {
+            Some(FieldClick::Cross) => {
+                self.stop_recording();
+                self.set_hotkey(settings, action, None);
+                self.is_reload_pending = true;
+            }
+            Some(FieldClick::Field) if !is_recorded => self.start_recording(action),
+            _ => {}
         }
     }
 
@@ -302,15 +334,22 @@ impl Preferences {
                 *settings = changed;
                 self.error = None;
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.error = Some(Fault::of_page(&error)),
         }
     }
 
-    fn start_recording(&mut self, mode: Mode) {
+    fn set_hotkey(&mut self, settings: &mut Settings, action: Action, hotkey: Option<Hotkey>) {
+        self.change(settings, |settings| settings.hotkeys.set(action, hotkey));
+        if let Some(error) = &mut self.error {
+            error.action = Some(action);
+        }
+    }
+
+    fn start_recording(&mut self, action: Action) {
         agent::send(Request::PauseHotkeys);
         self.error = None;
         self.recording = Some(Recording {
-            mode,
+            action,
             started: Instant::now(),
             is_ready: false,
         });
@@ -335,19 +374,19 @@ impl Preferences {
         let Some(key) = pressed else {
             return;
         };
-        let mode = recording.mode;
+        let action = recording.action;
         self.stop_recording();
         let hotkey = Hotkey {
             modifiers: held_modifiers(),
             key,
         };
-        self.assign(settings, mode, hotkey);
+        self.assign(settings, action, hotkey);
     }
 
-    fn assign(&mut self, settings: &mut Settings, mode: Mode, hotkey: Hotkey) {
+    fn assign(&mut self, settings: &mut Settings, action: Action, hotkey: Hotkey) {
         let texts = Texts::current();
         let owner = settings.hotkeys.owner(hotkey);
-        if owner == Some(mode) {
+        if owner == Some(action) {
             return;
         }
         let problem = if !hotkey.is_allowed() {
@@ -360,12 +399,13 @@ impl Preferences {
             None
         };
         if let Some(problem) = problem {
-            self.error = Some(format!("{hotkey}: {problem}"));
+            self.error = Some(Fault {
+                action: Some(action),
+                text: format!("{hotkey}: {problem}"),
+            });
             return;
         }
-        self.change(settings, |settings| {
-            settings.hotkeys.set(mode, Some(hotkey));
-        });
+        self.set_hotkey(settings, action, Some(hotkey));
     }
 
     fn reload_agent(&mut self, context: &Context) {
@@ -381,6 +421,12 @@ impl Preferences {
     }
 }
 
+fn show_group_title(ui: &mut Ui, title: &str) {
+    ui.add_space(GROUP_SPACE);
+    ui.label(RichText::new(title).font(bold(LARGE_SIZE)));
+    ui.add_space(2.0);
+}
+
 fn row<T>(ui: &mut Ui, title: &str, note: Note<'_>, add_control: impl FnOnce(&mut Ui) -> T) -> T {
     let colors = Colors::of(ui);
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
@@ -392,23 +438,27 @@ fn row<T>(ui: &mut Ui, title: &str, note: Note<'_>, add_control: impl FnOnce(&mu
         pos2(place.min_rect().left() - 14.0, area.bottom()),
     );
     let mut place = ui.new_child(UiBuilder::new().max_rect(words));
-    let height = if matches!(note, Note::Detail(_)) {
-        40.0
-    } else {
-        20.0
+    let detail = match note {
+        Note::Detail(text) => Some((text, colors.soft, TextWrapMode::Truncate)),
+        Note::Error(text) => Some((text, ERROR, TextWrapMode::Wrap)),
+        Note::None | Note::Hint(_) => None,
     };
-    place.add_space((ROW_HEIGHT - height) / 2.0);
+    let detail = detail.map(|(text, ink, mode)| {
+        let text = RichText::new(text).font(regular(DETAIL_SIZE)).color(ink);
+        let text = WidgetText::from(text);
+        text.into_galley(&place, Some(mode), words.width(), FontSelection::Default)
+    });
+    let height = detail
+        .as_ref()
+        .map_or(0.0, |detail| detail.size().y.max(LINE_HEIGHT));
+    place.add_space((ROW_HEIGHT - LINE_HEIGHT - height) / 2.0);
     let title = place.label(RichText::new(title).font(regular(LARGE_SIZE)));
-    match note {
-        Note::None => {}
-        Note::Detail(text) => {
-            let text = RichText::new(text).font(regular(DETAIL_SIZE));
-            place.add(Label::new(text.color(colors.soft)).truncate());
-        }
-        Note::Hint(text) => {
-            let left = title.rect.right_center() + vec2(HINT_GAP, 0.0);
-            widgets::hint(&mut place, left, text);
-        }
+    if let Some(detail) = detail {
+        place.label(detail);
+    }
+    if let Note::Hint(text) = note {
+        let left = title.rect.right_center() + vec2(HINT_GAP, 0.0);
+        widgets::hint(&mut place, left, text);
     }
     let line = Stroke::new(1.0, colors.line);
     ui.painter().hline(area.x_range(), area.bottom(), line);
@@ -480,4 +530,51 @@ fn held_modifiers() -> HOT_KEY_MODIFIERS {
     .into_iter()
     .filter(|(key, _)| is_held(*key))
     .fold(0, |all, (_, modifier)| all | modifier)
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{RawInput, Shape};
+
+    use super::*;
+    use crate::style;
+
+    const NARROWEST_ROW: f32 = 554.0;
+
+    #[test]
+    fn reason_of_a_refused_hotkey_is_read_whole_in_the_smallest_window() {
+        let context = Context::default();
+        style::dress(&context);
+        for language in [Language::Russian, Language::English] {
+            let texts = Texts::of(language);
+            let hotkey: Hotkey = "Ctrl+Alt+Shift+Win+PrtScr".parse().unwrap();
+            for problem in [
+                texts.hotkey_not_allowed,
+                texts.hotkey_repeated,
+                texts.refusal(hotkey),
+            ] {
+                let error = format!("{hotkey}: {problem}");
+                let mut area = Rect::NOTHING;
+                let mut output = context.run_ui(RawInput::default(), |ui| {
+                    ui.set_max_width(NARROWEST_ROW);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let field = Field::Empty(texts.no_hotkey);
+                    let title = texts.video.start_or_stop;
+                    row(ui, title, Note::Error(&error), |ui| {
+                        widgets::field(ui, &field)
+                    });
+                    area = ui.min_rect();
+                });
+                output.textures_delta.clear();
+                let shown = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    Shape::Text(text) if text.galley.text() == error => Some(text),
+                    _ => None,
+                });
+                let shown = shown.unwrap();
+                assert!(!shown.galley.elided, "{error}");
+                let place = shown.galley.rect.translate(shown.pos.to_vec2());
+                assert!(area.contains_rect(place), "{area} {place} {error}");
+            }
+        }
+    }
 }

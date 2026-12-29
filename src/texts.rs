@@ -4,6 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::hotkey::Hotkey;
+use crate::recording::messages::Ending;
+use crate::settings::video::{Codec, Compression, Maker, Quality, Size};
+
+const MEGABYTE: u64 = 1_000_000;
 
 static IS_RUSSIAN: AtomicBool = AtomicBool::new(false);
 
@@ -91,7 +95,143 @@ pub struct Texts {
     pub saved: &'static str,
     pub failed: &'static str,
     pub picture_too_large: &'static str,
+    pub recording: RecordingTexts,
     pub setup: SetupTexts,
+    pub video: VideoTexts,
+}
+
+pub struct VideoTexts {
+    pub sides: [&'static str; 2],
+    pub what_to_record: &'static str,
+    pub record_region: &'static str,
+    pub record_window: &'static str,
+    pub record_screen: &'static str,
+    pub same_region: &'static str,
+    pub window_way: &'static str,
+    pub screen_way: &'static str,
+    pub choose: &'static str,
+    pub size: &'static str,
+    original_size: &'static str,
+    pub rate: &'static str,
+    frames: &'static str,
+    pub quality: &'static str,
+    qualities: [&'static str; 6],
+    megabits: &'static str,
+    pub compression: &'static str,
+    processor: &'static str,
+    pub no_compression: &'static str,
+    pub search_failed: &'static str,
+    pub start_or_stop: &'static str,
+    pub record: &'static str,
+    pub stop: &'static str,
+    pub pause: &'static str,
+    pub resume: &'static str,
+    endings: [&'static str; 5],
+    pub deleted: &'static str,
+    pub interrupted: &'static str,
+    pub rest_is_kept: &'static str,
+    pub kept_in: &'static str,
+    pub nothing_recorded: &'static str,
+    pub no_pictures: &'static str,
+}
+
+impl VideoTexts {
+    pub fn size_name(&self, size: Size) -> String {
+        size.lines().map_or_else(
+            || self.original_size.to_owned(),
+            |lines| format!("{lines}p"),
+        )
+    }
+
+    pub fn frames(&self, rate: u32) -> String {
+        format!("{rate} {}", self.frames)
+    }
+
+    pub const fn quality_name(&self, quality: Quality) -> &'static str {
+        self.qualities[quality as usize]
+    }
+
+    pub fn megabits(&self, number: u32) -> String {
+        format!("{number} {}", self.megabits)
+    }
+
+    pub fn compression_name(&self, compression: Compression) -> String {
+        let codec = match compression.codec {
+            Codec::H264 => "H.264",
+            Codec::H265 => "H.265",
+            Codec::Av1 => "AV1",
+        };
+        let maker = match compression.maker {
+            Maker::Nvidia => "NVIDIA",
+            Maker::Amd => "AMD",
+            Maker::Intel => "Intel",
+            Maker::Processor => self.processor,
+        };
+        format!("{codec} ({maker})")
+    }
+
+    pub const fn ending(&self, ending: Ending) -> &'static str {
+        self.endings[ending as usize]
+    }
+}
+
+pub struct RecordingTexts {
+    pub record: &'static str,
+    pub stop: &'static str,
+    pub delete: &'static str,
+    pub delete_question: &'static str,
+    pub start_again: &'static str,
+    result: &'static str,
+    megabytes: &'static str,
+    gigabytes: &'static str,
+    decimal_mark: &'static str,
+    pub countdown_and_cursor: &'static str,
+    pub countdown: &'static str,
+    pub no_countdown: &'static str,
+    pub in_progress: &'static str,
+    pub saving: &'static str,
+    pub sides: &'static str,
+    pub any_sides: &'static str,
+    pub exact_size: &'static str,
+    little_space: &'static str,
+    minutes: [&'static str; 3],
+    pub next_file: &'static str,
+    pub file_lost: &'static str,
+    pub not_stored: &'static str,
+    pub understood: &'static str,
+}
+
+impl RecordingTexts {
+    pub fn result(&self, width: u32, height: u32) -> String {
+        format!("{} {width} × {height}", self.result)
+    }
+
+    pub fn file_size(&self, bytes: u64) -> String {
+        let megabytes = ((bytes + MEGABYTE / 2) / MEGABYTE).max(1);
+        if megabytes < 1_000 {
+            return format!("{megabytes} {}", self.megabytes);
+        }
+        let tenths = (megabytes + 50) / 100;
+        format!(
+            "{}{}{} {}",
+            tenths / 10,
+            self.decimal_mark,
+            tenths % 10,
+            self.gigabytes
+        )
+    }
+
+    pub fn little_space(&self, minutes: u32) -> String {
+        let minutes = minutes.max(1);
+        let [one, few, many] = self.minutes;
+        let word = match (minutes % 10, minutes % 100) {
+            (_, 11..=14) => many,
+            (1, _) => one,
+            (2..=4, _) => few,
+            _ => many,
+        };
+        format!("{} {minutes} {word}", self.little_space)
+    }
 }
 
 pub struct SetupTexts {
@@ -220,7 +360,7 @@ static RUSSIAN: Texts = Texts {
     hotkey_taken: "занято другой программой",
     hotkey_taken_by_windows: "занято Windows",
     hotkey_not_allowed: "такое сочетание использовать нельзя",
-    hotkey_repeated: "уже назначено другому снимку",
+    hotkey_repeated: "уже назначено другому действию",
     shots_folder: "Папка для снимков",
     change: "Изменить",
     file_name: "Имя файла",
@@ -243,6 +383,31 @@ static RUSSIAN: Texts = Texts {
     saved: "Снимок сохранён",
     failed: "Не получилось",
     picture_too_large: "картинка слишком большая",
+    recording: RecordingTexts {
+        record: "Записать",
+        stop: "Стоп",
+        delete: "Удалить запись",
+        delete_question: "Удалить эту запись?",
+        start_again: "Начать заново",
+        result: "Получится",
+        megabytes: "МБ",
+        gigabytes: "ГБ",
+        decimal_mark: ",",
+        countdown_and_cursor: "Отсчёт и курсор",
+        countdown: "Отсчёт, секунд",
+        no_countdown: "Нет",
+        in_progress: "Идёт запись видео",
+        saving: "Видео сохраняется",
+        sides: "Стороны",
+        any_sides: "Любые",
+        exact_size: "Точный размер",
+        little_space: "На диске мало места: хватит примерно на",
+        minutes: ["минуту", "минуты", "минут"],
+        next_file: "Сбой видеокарты. Запись идёт дальше во втором файле",
+        file_lost: "Начало записи не сохранилось. Запись идёт дальше",
+        not_stored: "Настройки не сохранились. Выбор действует только сейчас",
+        understood: "Понятно",
+    },
     setup: SetupTexts {
         title: "Установка Screenshotix",
         steps: ["Начало", "Лицензия", "Папка", "Установка", "Готово"],
@@ -270,6 +435,53 @@ static RUSSIAN: Texts = Texts {
         finish: "Готово",
         uninstall: "Вы действительно хотите удалить Screenshotix и все компоненты программы?",
         uninstalled: "Программа Screenshotix была полностью удалена с вашего компьютера.",
+    },
+    video: VideoTexts {
+        sides: ["Снимок", "Видео"],
+        what_to_record: "Что записываем?",
+        record_region: "Записать область",
+        record_window: "Записать окно",
+        record_screen: "Записать экран",
+        same_region: "Та же область",
+        window_way: "выбрать окно щелчком",
+        screen_way: "весь монитор",
+        choose: "Выбрать",
+        size: "Разрешение",
+        original_size: "Исходное",
+        rate: "Кадров в секунду",
+        frames: "к/с",
+        quality: "Качество",
+        qualities: [
+            "Низкое",
+            "Среднее",
+            "Высокое",
+            "Очень высокое",
+            "Максимальное",
+            "Свой битрейт",
+        ],
+        megabits: "Мбит/с",
+        compression: "Сжатие",
+        processor: "процессор",
+        no_compression: "В Windows нет компонентов для записи видео",
+        search_failed: "Не получилось проверить видеокарту",
+        start_or_stop: "Начать и остановить запись",
+        record: "Записать видео",
+        stop: "Остановить запись",
+        pause: "Пауза",
+        resume: "Продолжить",
+        endings: [
+            "Видео сохранено",
+            "Окно закрылось, запись остановлена",
+            "На диске кончилось место, запись остановлена",
+            "Компьютер уснул, запись остановлена",
+            "Запись остановилась из-за ошибки",
+        ],
+        deleted: "Запись удалена",
+        interrupted: "Запись прервалась",
+        rest_is_kept: "Записанное не пропало. Нажмите, чтобы открыть папку",
+        kept_in: "Записанное лежит здесь:",
+        nothing_recorded: "Попробуйте ещё раз",
+        no_pictures: "Не записалось ни одного кадра. Попробуйте ещё раз",
     },
 };
 
@@ -334,7 +546,7 @@ static ENGLISH: Texts = Texts {
     hotkey_taken: "used by another program",
     hotkey_taken_by_windows: "used by Windows",
     hotkey_not_allowed: "this hotkey cannot be used",
-    hotkey_repeated: "already used for another screenshot",
+    hotkey_repeated: "already used for another action",
     shots_folder: "Folder for screenshots",
     change: "Change",
     file_name: "File name",
@@ -357,6 +569,31 @@ static ENGLISH: Texts = Texts {
     saved: "Screenshot saved",
     failed: "Something went wrong",
     picture_too_large: "the picture is too large",
+    recording: RecordingTexts {
+        record: "Record",
+        stop: "Stop",
+        delete: "Delete the recording",
+        delete_question: "Delete this recording?",
+        start_again: "Start again",
+        result: "Result:",
+        megabytes: "MB",
+        gigabytes: "GB",
+        decimal_mark: ".",
+        countdown_and_cursor: "Countdown and cursor",
+        countdown: "Countdown, seconds",
+        no_countdown: "None",
+        in_progress: "Recording a video",
+        saving: "Saving the video",
+        sides: "Aspect ratio",
+        any_sides: "Any",
+        exact_size: "Exact size",
+        little_space: "Little space on the disk: enough for about",
+        minutes: ["minute", "minutes", "minutes"],
+        next_file: "The graphics card failed. The recording goes on in a second file",
+        file_lost: "The beginning was not saved. The recording goes on",
+        not_stored: "The settings were not saved. The choice applies only now",
+        understood: "Got it",
+    },
     setup: SetupTexts {
         title: "Screenshotix Setup",
         steps: ["Start", "License", "Folder", "Installation", "Done"],
@@ -385,4 +622,119 @@ static ENGLISH: Texts = Texts {
         uninstall: "Are you sure you want to completely remove Screenshotix and all of its components?",
         uninstalled: "Screenshotix was successfully removed from your computer.",
     },
+    video: VideoTexts {
+        sides: ["Screenshot", "Video"],
+        what_to_record: "What to record?",
+        record_region: "Record a region",
+        record_window: "Record a window",
+        record_screen: "Record the screen",
+        same_region: "Same region",
+        window_way: "click a window",
+        screen_way: "the whole monitor",
+        choose: "Choose",
+        size: "Resolution",
+        original_size: "Original",
+        rate: "Frames per second",
+        frames: "fps",
+        quality: "Quality",
+        qualities: [
+            "Low",
+            "Medium",
+            "High",
+            "Very high",
+            "Highest",
+            "Own bitrate",
+        ],
+        megabits: "Mbit/s",
+        compression: "Compression",
+        processor: "processor",
+        no_compression: "Windows has no components for recording video",
+        search_failed: "The graphics card could not be checked",
+        start_or_stop: "Start and stop recording",
+        record: "Record a video",
+        stop: "Stop recording",
+        pause: "Pause",
+        resume: "Resume",
+        endings: [
+            "Video saved",
+            "The window was closed, recording stopped",
+            "The disk is full, recording stopped",
+            "The computer went to sleep, recording stopped",
+            "Recording stopped because of an error",
+        ],
+        deleted: "Recording deleted",
+        interrupted: "Recording was interrupted",
+        rest_is_kept: "What was recorded is not lost. Click to open the folder",
+        kept_in: "What was recorded is here:",
+        nothing_recorded: "Try again",
+        no_pictures: "Not a single frame was recorded. Try again",
+    },
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TITLE_LIMIT: usize = 63;
+
+    #[test]
+    fn titles_about_videos_fit_into_a_notification() {
+        for texts in [&RUSSIAN, &ENGLISH] {
+            let video = &texts.video;
+            for title in [video.deleted, video.interrupted]
+                .iter()
+                .chain(&video.endings)
+            {
+                assert!(title.encode_utf16().count() <= TITLE_LIMIT, "{title}");
+            }
+        }
+    }
+
+    #[test]
+    fn choices_of_a_video_are_named() {
+        let video = &RUSSIAN.video;
+        let by = |codec, maker| video.compression_name(Compression { codec, maker });
+        assert_eq!(by(Codec::H264, Maker::Nvidia), "H.264 (NVIDIA)");
+        assert_eq!(by(Codec::Av1, Maker::Processor), "AV1 (процессор)");
+        assert_eq!(video.size_name(Size::Original), "Исходное");
+        assert_eq!(video.size_name(Size::Lines1080), "1080p");
+        assert_eq!(video.frames(60), "60 к/с");
+        assert_eq!(video.megabits(12), "12 Мбит/с");
+        for (quality, name) in Quality::ALL.into_iter().zip(video.qualities) {
+            assert_eq!(video.quality_name(quality), name);
+        }
+        assert_eq!(video.ending(Ending::Broken), video.endings[4]);
+    }
+
+    #[test]
+    fn file_size_grows_from_megabytes_to_gigabytes() {
+        let [russian, english] = [&RUSSIAN.recording, &ENGLISH.recording];
+        for (bytes, expected) in [
+            (0, "1 МБ"),
+            (1_499_999, "1 МБ"),
+            (998_700_000, "999 МБ"),
+            (999_500_000, "1,0 ГБ"),
+            (12_340_000_000, "12,3 ГБ"),
+        ] {
+            assert_eq!(russian.file_size(bytes), expected);
+        }
+        assert_eq!(english.file_size(1_960_000_000), "2.0 GB");
+    }
+
+    #[test]
+    fn minutes_agree_with_their_number() {
+        for (minutes, ending) in [
+            (0, "1 минуту"),
+            (1, "1 минуту"),
+            (3, "3 минуты"),
+            (6, "6 минут"),
+            (11, "11 минут"),
+            (13, "13 минут"),
+            (21, "21 минуту"),
+            (112, "112 минут"),
+        ] {
+            let text = RUSSIAN.recording.little_space(minutes);
+            assert!(text.ends_with(ending), "{text}");
+        }
+    }
+}

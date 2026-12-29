@@ -1,3 +1,5 @@
+mod mark;
+
 use std::ptr::null;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
@@ -10,8 +12,8 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetSystemMetrics, HICON, IMAGE_ICON,
     LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW, SM_CXICON,
-    SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    WM_CONTEXTMENU, WM_NULL,
+    SM_CXSMICON, SetForegroundWindow, SetMenuDefaultItem, TPM_NONOTIFY, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, WM_CONTEXTMENU, WM_NULL,
 };
 
 use crate::NAME;
@@ -26,6 +28,7 @@ const PREFERRED_APP_MODE_ORDINAL: usize = 135;
 const ALLOW_DARK: i32 = 1;
 
 pub enum Item {
+    Main(String, Event),
     Action(String, Event),
     Switch(String, bool, Event),
     Separator,
@@ -35,17 +38,22 @@ pub struct Tray {
     window: HWND,
     message: u32,
     small_icon: HICON,
+    marked_icon: HICON,
     large_icon: HICON,
+    is_marked: bool,
 }
 
 impl Tray {
     pub fn new(window: HWND, message: u32) -> Self {
         allow_dark_menus();
+        let small_icon = load_icon(unsafe { GetSystemMetrics(SM_CXSMICON) });
         Self {
             window,
             message,
-            small_icon: load_icon(unsafe { GetSystemMetrics(SM_CXSMICON) }),
+            small_icon,
+            marked_icon: mark::marked(small_icon),
             large_icon: load_icon(unsafe { GetSystemMetrics(SM_CXICON) } * 2),
+            is_marked: false,
         }
     }
 
@@ -53,7 +61,7 @@ impl Tray {
         let mut data = self.data();
         data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
         data.uCallbackMessage = self.message;
-        data.hIcon = self.small_icon;
+        data.hIcon = self.icon();
         copy_text(NAME, &mut data.szTip);
         data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
         unsafe {
@@ -66,6 +74,25 @@ impl Tray {
     pub fn hide(&self) {
         let data = self.data();
         unsafe { Shell_NotifyIconW(NIM_DELETE, &raw const data) };
+    }
+
+    pub fn mark(&mut self, is_marked: bool) {
+        if self.is_marked == is_marked {
+            return;
+        }
+        self.is_marked = is_marked;
+        let mut data = self.data();
+        data.uFlags = NIF_ICON;
+        data.hIcon = self.icon();
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
+    }
+
+    const fn icon(&self) -> HICON {
+        if self.is_marked && !self.marked_icon.is_null() {
+            self.marked_icon
+        } else {
+            self.small_icon
+        }
     }
 
     pub fn notify(&self, title: &str, text: &str) {
@@ -82,11 +109,16 @@ impl Tray {
         let menu = unsafe { CreatePopupMenu() };
         for (index, item) in items.iter().enumerate() {
             let (flags, title) = match item {
-                Item::Action(title, _) | Item::Switch(title, false, _) => (MF_STRING, wide(title)),
+                Item::Main(title, _) | Item::Action(title, _) | Item::Switch(title, false, _) => {
+                    (MF_STRING, wide(title))
+                }
                 Item::Switch(title, true, _) => (MF_STRING | MF_CHECKED, wide(title)),
                 Item::Separator => (MF_SEPARATOR, wide("")),
             };
             unsafe { AppendMenuW(menu, flags, index + 1, title.as_ptr()) };
+            if matches!(item, Item::Main(..)) {
+                unsafe { SetMenuDefaultItem(menu, index as u32 + 1, 0) };
+            }
         }
         let chosen = unsafe {
             SetForegroundWindow(self.window);
@@ -105,7 +137,9 @@ impl Tray {
         };
         let index = usize::try_from(chosen).ok()?.checked_sub(1)?;
         match items.get(index)? {
-            Item::Action(_, event) | Item::Switch(_, _, event) => Some(*event),
+            Item::Main(_, event) | Item::Action(_, event) | Item::Switch(_, _, event) => {
+                Some(event.clone())
+            }
             Item::Separator => None,
         }
     }
@@ -124,6 +158,7 @@ impl Drop for Tray {
     fn drop(&mut self) {
         unsafe {
             DestroyIcon(self.small_icon);
+            DestroyIcon(self.marked_icon);
             DestroyIcon(self.large_icon);
         }
     }

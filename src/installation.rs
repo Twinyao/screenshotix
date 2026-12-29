@@ -27,6 +27,7 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::launch::{Launch, UNINSTALL_ARGUMENT, windows_folder};
+use crate::recording::{draft, encoder};
 use crate::settings::Settings;
 use crate::update::{self, PREVIOUS_LIMIT, Place, VERSION};
 use crate::win::{self, wide};
@@ -102,6 +103,7 @@ impl Installation {
         files::remove_if_exists(&self.menu_shortcut)?;
         files::remove_if_exists(&self.desktop_shortcut)?;
         Settings::forget(&Settings::file())?;
+        forget_recorder(&encoder::offers_file()?, &draft::folder()?)?;
         let moved = self.remove_files()?;
         let is_absent = [ERROR_SUCCESS, ERROR_FILE_NOT_FOUND];
         let code = unsafe { RegDeleteTreeW(self.registry, wide(entry()).as_ptr()) };
@@ -189,6 +191,15 @@ impl Installation {
             )
         })
     }
+}
+
+fn forget_recorder(offers: &Path, drafts: &Path) -> io::Result<()> {
+    files::remove_if_exists(offers)?;
+    draft::remove_empty(drafts);
+    for folder in [Some(drafts), drafts.parent()].into_iter().flatten() {
+        let _ = fs::remove_dir(folder);
+    }
+    Ok(())
 }
 
 fn entry() -> String {
@@ -332,6 +343,25 @@ mod tests {
         let code = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(entry()).as_ptr()) };
         check_code(code).unwrap();
         assert!(text_in_registry("UninstallString").is_none());
+    }
+
+    #[test]
+    fn removal_forgets_the_encoders_and_keeps_an_unfinished_recording() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(NAME);
+        let (offers, drafts) = (folder.join("encoders.json"), folder.join("recordings"));
+        let (empty, unfinished) = (drafts.join("empty.mp4"), drafts.join("film.mp4"));
+        fs::create_dir_all(&drafts).unwrap();
+        for (file, text) in [(&offers, "[]"), (&empty, ""), (&unfinished, "film")] {
+            fs::write(file, text).unwrap();
+        }
+        forget_recorder(&offers, &drafts).unwrap();
+        assert!(unfinished.exists() && !empty.exists() && !offers.exists());
+
+        fs::remove_file(unfinished).unwrap();
+        forget_recorder(&offers, &drafts).unwrap();
+        assert!(!folder.exists());
+        forget_recorder(&offers, &drafts).unwrap();
     }
 
     #[test]

@@ -20,9 +20,13 @@ const TRANSLATION: [u16; 2] = [0x0409, 0x04B0];
 const LANGUAGE_NEUTRAL: u16 = 0;
 const RESOURCE_HEADER: u32 = 32;
 const RESOURCE_MEMORY_FLAGS: u16 = 0x1030;
-const LINKER_ARGUMENTS: [&str; 3] = [
+const LINKER_ARGUMENTS: [&str; 7] = [
     "--dependent-load-flag=0x800",
     "--delayload=opengl32.dll",
+    "--delayload=mf.dll",
+    "--delayload=mfplat.dll",
+    "--delayload=mfreadwrite.dll",
+    "--wrap=LoadLibraryExA",
     "--wrap=LoadLibraryExW",
 ];
 const OPENGL_FUNCTIONS: &str = "LIBRARY opengl32.dll

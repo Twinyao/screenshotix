@@ -13,7 +13,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowRect, HWND_TOPMOST,
-    IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE,
+    IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE,
     IDC_SIZEWE, KF_REPEAT, LoadCursorW, MSG, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
     WHEEL_DELTA, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_HOTKEY,
@@ -286,13 +286,14 @@ fn is_held(key: u16) -> bool {
     unsafe { GetKeyState(i32::from(key)) < 0 }
 }
 
-fn cursor_in(bounds: &Bounds) -> Point {
+pub(crate) fn cursor_in(bounds: &Bounds) -> Point {
     let cursor = capture::cursor();
     Point::new((cursor.x - bounds.x) as f32, (cursor.y - bounds.y) as f32)
 }
 
-fn show_pointer(pointer: Pointer) {
+pub(crate) fn show_pointer(pointer: Pointer) {
     let cursor = match pointer {
+        Pointer::Arrow => IDC_ARROW,
         Pointer::Cross => IDC_CROSS,
         Pointer::Hand => IDC_HAND,
         Pointer::Move => IDC_SIZEALL,

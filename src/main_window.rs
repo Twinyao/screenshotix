@@ -1,16 +1,18 @@
+mod video;
+
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 
 use eframe::egui::{
-    self, Event, FullOutput, Key, OutputCommand, RawInput, Rect, ThemePreference, Ui, UiBuilder,
-    Vec2, ViewportBuilder, ViewportCommand, pos2, vec2,
+    self, Event, FullOutput, Key, OutputCommand, Pos2, RawInput, Rect, ThemePreference, Ui,
+    UiBuilder, Vec2, ViewportBuilder, ViewportCommand, pos2, vec2,
 };
 use screenshotix::agent::{self, Request};
 use screenshotix::icons::Icon;
 use screenshotix::launch::Launch;
 use screenshotix::pages::{self, Page};
-use screenshotix::settings::{Mode, Settings, Theme};
+use screenshotix::settings::{Action, Mode, Settings, Theme};
 use screenshotix::texts::Texts;
 use screenshotix::{NAME, clipboard, win};
 use windows_sys::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE;
@@ -19,6 +21,7 @@ use crate::history::History;
 use crate::preferences::Preferences;
 use crate::style::{self, Colors};
 use crate::{film, widgets, window};
+use video::VideoSide;
 
 const WINDOW_SIZE: [f32; 2] = [1010.0, 610.0];
 const SMALLEST_SIZE: [f32; 2] = [760.0, 480.0];
@@ -28,6 +31,8 @@ const NAVIGATION_STEP: f32 = NAVIGATION_CELL.y + 5.0;
 const CAPTURE_MARGIN: f32 = 28.0;
 const CAPTURE_PADDING: Vec2 = vec2(12.0, 18.0);
 const CAPTURE_GAP: f32 = 8.0;
+const CAPTURE_TOP: f32 = 64.0;
+const SIDES_TOP: f32 = 9.0;
 const CAPTURE_ROWS: [&[(Mode, Icon)]; 2] = [
     &[(Mode::Region, Icon::Frame), (Mode::Window, Icon::Window)],
     &[
@@ -37,8 +42,16 @@ const CAPTURE_ROWS: [&[(Mode, Icon)]; 2] = [
     ],
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Shot,
+    Video,
+}
+
 struct MainWindow {
     page: Page,
+    side: Side,
+    video: VideoSide,
     settings: Settings,
     history: History,
     preferences: Preferences,
@@ -86,6 +99,8 @@ impl MainWindow {
         let settings = Settings::load(&Settings::file());
         let mut window = Self {
             page: Page::Capture,
+            side: Side::Shot,
+            video: VideoSide::default(),
             history: History::new(context),
             preferences: Preferences::new(context),
             settings,
@@ -130,6 +145,9 @@ impl MainWindow {
                 }
                 pages::Request::Close => context.send_viewport_cmd(ViewportCommand::Close),
                 pages::Request::Reload => self.settings = Settings::load(&Settings::file()),
+                pages::Request::Minimize => {
+                    context.send_viewport_cmd(ViewportCommand::Minimized(true));
+                }
             }
         }
     }
@@ -194,16 +212,40 @@ impl MainWindow {
         }
     }
 
-    fn show_capture(&self, ui: &mut Ui, area: Rect) {
-        let title = Texts::current().what_to_capture;
-        widgets::paint_title(ui, area, CAPTURE_MARGIN, title);
+    fn show_capture(&mut self, ui: &mut Ui, area: Rect) {
         let inner = area.shrink2(vec2(CAPTURE_MARGIN, 0.0));
+        self.show_sides(ui, inner.right_top() + vec2(0.0, SIDES_TOP));
+        let texts = Texts::current();
+        let title = match self.side {
+            Side::Shot => texts.what_to_capture,
+            Side::Video => texts.video.what_to_record,
+        };
+        widgets::paint_title(ui, area, CAPTURE_MARGIN, title);
         let strip = Rect::from_min_max(
-            pos2(inner.left(), area.top() + 58.0),
+            pos2(inner.left(), area.top() + CAPTURE_TOP),
             pos2(inner.right(), area.bottom() - 24.0),
         );
         film::paint_strip(ui, strip, Colors::of(ui).film);
         let room = strip.shrink2(CAPTURE_PADDING);
+        match self.side {
+            Side::Shot => self.show_modes(ui, room),
+            Side::Video => self.video.show(ui, room, &mut self.settings),
+        }
+    }
+
+    fn show_sides(&mut self, ui: &mut Ui, corner: Pos2) {
+        let [shot, video] = Texts::current().video.sides;
+        let places = [
+            (Icon::Picture, shot, widgets::SHOT),
+            (Icon::Video, video, widgets::VIDEO),
+        ];
+        let sides = [Side::Shot, Side::Video];
+        if let Some(index) = widgets::sides(ui, corner, places, self.side as usize) {
+            self.side = sides[index];
+        }
+    }
+
+    fn show_modes(&self, ui: &mut Ui, room: Rect) {
         let height = share_of(room.height(), CAPTURE_ROWS.len());
         let mut corner = room.min;
         for row in CAPTURE_ROWS {
@@ -219,7 +261,7 @@ impl MainWindow {
 
     fn show_mode(&self, ui: &mut Ui, cell: Rect, mode: Mode, icon: Icon) {
         let title = Texts::current().modes[mode as usize];
-        let hotkey = self.settings.hotkeys.get(mode);
+        let hotkey = self.settings.hotkeys.get(Action::Shoot(mode));
         let hotkey = hotkey.map_or(String::new(), |hotkey| hotkey.to_string());
         let is_clicked = widgets::cell(ui, cell, icon, title, Some(&hotkey)).clicked();
         if is_clicked && agent::send(Request::Shoot(mode)) {

@@ -6,8 +6,8 @@ use screenshotix::geometry::{Area, Point};
 use screenshotix::icons::{self, Icon};
 
 use crate::style::{
-    BLACK, Colors, DETAIL_SIZE, FILM, LARGE_SIZE, OUTLINE, RING, TEXT_SIZE, TITLE_SIZE, YELLOW,
-    YELLOW_HOVERED, bold, regular,
+    BLACK, CELL, CELL_HOVERED, Colors, DETAIL_SIZE, ERROR, FILM, LARGE_SIZE, OUTLINE, PAPER, RING,
+    TEXT_SIZE, TITLE_SIZE, YELLOW, YELLOW_HOVERED, bold, regular,
 };
 
 const BUTTON_HEIGHT: f32 = 36.0;
@@ -24,6 +24,18 @@ const CROSS_SIZE: f32 = 18.0;
 const CROSS_ARM: f32 = 3.5;
 const HINT_SIZE: f32 = 20.0;
 const HINT_WIDTH: f32 = 310.0;
+const DISABLED_SHARE: f32 = 0.45;
+const SIGN_SIZE: f32 = 18.0;
+const SIGN_GAP: f32 = 8.0;
+const WORDS_LIFT: f32 = 2.0;
+const SIDE_HEIGHT: f32 = 32.0;
+const SIDE_PADDING: f32 = 13.0;
+const SIDE_GAP: f32 = 5.0;
+const SIDE_RADIUS: f32 = 7.0;
+const SIDES_RADIUS: f32 = 10.0;
+const CHIP_RADIUS: f32 = 5.0;
+pub const SHOT: (Color32, Color32) = (YELLOW, BLACK);
+pub const VIDEO: (Color32, Color32) = (ERROR, Color32::WHITE);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Look {
@@ -45,16 +57,149 @@ pub enum FieldClick {
 }
 
 pub fn cell(ui: &mut Ui, area: Rect, icon: Icon, title: &str, detail: Option<&str>) -> Response {
+    let hovered = if detail.is_some() {
+        SHOT
+    } else {
+        let cell = Colors::of(ui).cell;
+        (cell.hovered, cell.ink)
+    };
+    colored_cell(ui, area, icon, title, detail, hovered)
+}
+
+pub fn video_cell(ui: &mut Ui, area: Rect, icon: Icon, title: &str, detail: &str) -> Response {
+    colored_cell(ui, area, icon, title, Some(detail), VIDEO)
+}
+
+pub fn row_cell(ui: &mut Ui, area: Rect, icon: Icon, title: &str, is_enabled: bool) -> Response {
+    let response = touch(ui, area, title, is_enabled);
+    let cell = Colors::of(ui).cell;
+    let (plate, ink) = if is_hot(&response) && is_enabled {
+        VIDEO
+    } else {
+        (cell.plate, cell.ink)
+    };
+    let ink = if is_enabled { ink } else { faint(ink) };
+    ui.painter().rect_filled(area, 5.0, plate);
+    paint_centered_signed(ui, area.center(), icon, title, ink);
+    response
+}
+
+pub fn sides(
+    ui: &mut Ui,
+    corner: Pos2,
+    places: [(Icon, &str, (Color32, Color32)); 2],
+    chosen: usize,
+) -> Option<usize> {
+    let widths = places.map(|(_, title, _)| signed_width(ui, title) + 2.0 * SIDE_PADDING);
+    let whole = widths.iter().sum::<f32>() + 3.0 * SIDE_GAP;
+    let height = SIDE_HEIGHT + 2.0 * SIDE_GAP;
+    let area = Rect::from_min_size(corner - vec2(whole, 0.0), vec2(whole, height));
+    let colors = Colors::of(ui);
+    ui.painter().rect_filled(area, SIDES_RADIUS, colors.panel);
+    paint_edge(ui, area, SIDES_RADIUS, colors.line);
+    let mut clicked = None;
+    let mut left = area.left() + SIDE_GAP;
+    for (index, ((icon, title, look), width)) in places.into_iter().zip(widths).enumerate() {
+        let start = pos2(left, area.top() + SIDE_GAP);
+        let place = Rect::from_min_size(start, vec2(width, SIDE_HEIGHT));
+        let response = touch(ui, place, title, true);
+        let ink = if index == chosen {
+            ui.painter().rect_filled(place, SIDE_RADIUS, look.0);
+            look.1
+        } else if is_hot(&response) {
+            colors.ink
+        } else {
+            colors.soft
+        };
+        if response.has_focus() {
+            paint_edge(ui, place, SIDE_RADIUS, colors.ink);
+        }
+        paint_centered_signed(ui, place.center(), icon, title, ink);
+        if response.clicked() {
+            clicked = Some(index);
+        }
+        left += width + SIDE_GAP;
+    }
+    clicked
+}
+
+pub fn chip(ui: &mut Ui, size: Vec2, title: &str, is_chosen: bool, is_enabled: bool) -> Response {
+    let sense = if is_enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (area, response) = ui.allocate_exact_size(size, sense);
+    let (plate, ink) = match (is_chosen, is_hot(&response) && is_enabled) {
+        (true, _) => (YELLOW, BLACK),
+        (false, true) => (CELL_HOVERED, PAPER),
+        (false, false) => (CELL, PAPER),
+    };
+    let (font, ink) = match (is_chosen, is_enabled) {
+        (true, _) => (bold(DETAIL_SIZE), ink),
+        (false, true) => (regular(DETAIL_SIZE), ink),
+        (false, false) => (regular(DETAIL_SIZE), faint(ink)),
+    };
+    ui.painter().rect_filled(area, CHIP_RADIUS, plate);
+    if response.has_focus() {
+        paint_edge(ui, area, CHIP_RADIUS, PAPER);
+    }
+    ui.painter()
+        .text(area.center(), Align2::CENTER_CENTER, title, font, ink);
+    if is_enabled {
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+fn touch(ui: &Ui, area: Rect, title: &str, is_enabled: bool) -> Response {
     let id = ui.scope_id().with(title);
-    let response = ui
-        .interact(area, id, Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
+    if !is_enabled {
+        return ui.interact(area, id, Sense::hover());
+    }
+    ui.interact(area, id, Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn faint(ink: Color32) -> Color32 {
+    ink.gamma_multiply(DISABLED_SHARE)
+}
+
+fn signed_width(ui: &Ui, title: &str) -> f32 {
+    let words =
+        ui.painter()
+            .layout_no_wrap(title.to_owned(), bold(TEXT_SIZE), Color32::PLACEHOLDER);
+    SIGN_SIZE + SIGN_GAP + words.size().x
+}
+
+fn paint_centered_signed(ui: &Ui, center: Pos2, icon: Icon, title: &str, ink: Color32) {
+    let left = center - vec2(signed_width(ui, title) / 2.0, 0.0);
+    paint_signed(ui, left, icon, SIGN_SIZE, title, ink);
+}
+
+pub fn paint_signed(ui: &Ui, left: Pos2, icon: Icon, size: f32, title: &str, ink: Color32) {
+    paint_icon(ui, icon, left + vec2(size / 2.0, 0.0), size, ink);
+    let start = left + vec2(size + SIGN_GAP, -WORDS_LIFT);
+    ui.painter()
+        .text(start, Align2::LEFT_CENTER, title, bold(TEXT_SIZE), ink);
+}
+
+fn colored_cell(
+    ui: &Ui,
+    area: Rect,
+    icon: Icon,
+    title: &str,
+    detail: Option<&str>,
+    hovered: (Color32, Color32),
+) -> Response {
+    let response = touch(ui, area, title, true);
     let is_big = detail.is_some();
     let cell = Colors::of(ui).cell;
-    let (plate, ink) = match (is_hot(&response), is_big) {
-        (true, true) => (YELLOW, BLACK),
-        (true, false) => (cell.hovered, cell.ink),
-        _ => (cell.plate, cell.ink),
+    let (plate, ink) = if is_hot(&response) {
+        hovered
+    } else {
+        (cell.plate, cell.ink)
     };
     let (icon_size, lift) = if is_big { (34.0, 24.0) } else { (22.0, 13.0) };
     let center = area.center();

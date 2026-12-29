@@ -3,8 +3,9 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    GetWindowTextW, IsIconic, IsWindowVisible, WS_EX_TRANSPARENT,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowDisplayAffinity,
+    GetWindowLongW, GetWindowRect, GetWindowTextW, IsIconic, IsWindowVisible,
+    WDA_EXCLUDEFROMCAPTURE, WS_EX_TRANSPARENT,
 };
 
 use crate::capture;
@@ -23,8 +24,9 @@ const SHELL_CLASSES: [&str; 4] = [
 type ReadText = unsafe extern "system" fn(HWND, *mut u16, i32) -> i32;
 
 pub struct Window {
+    pub handle: isize,
     pub area: Area,
-    title: String,
+    pub title: String,
     pub is_active: bool,
 }
 
@@ -39,6 +41,7 @@ pub fn windows(origin: &Bounds) -> Vec<Window> {
         .filter_map(|handle| {
             let bounds = frame(handle)?.common_with(&everything);
             (!bounds.is_empty()).then(|| Window {
+                handle: handle as isize,
                 area: bounds.relative_to(origin),
                 title: text_of(handle, GetWindowTextW),
                 is_active: handle == active,
@@ -56,16 +59,23 @@ pub fn title_in<'a>(windows: &'a [Window], area: &Area) -> &'a str {
         .map_or(Texts::current().desktop, |window| &window.title)
 }
 
-fn is_seen(window: HWND) -> bool {
+pub fn is_seen(window: HWND) -> bool {
     let is_shown = unsafe { IsWindowVisible(window) != 0 && IsIconic(window) == 0 };
     let style = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
     is_shown
         && style & WS_EX_TRANSPARENT == 0
         && attribute::<u32>(window, DWMWA_CLOAKED).unwrap_or_default() == 0
+        && !is_excluded(window)
         && !SHELL_CLASSES.contains(&text_of(window, GetClassNameW).as_str())
 }
 
-fn frame(window: HWND) -> Option<Bounds> {
+fn is_excluded(window: HWND) -> bool {
+    let mut affinity = 0;
+    unsafe { GetWindowDisplayAffinity(window, &raw mut affinity) };
+    affinity == WDA_EXCLUDEFROMCAPTURE
+}
+
+pub fn frame(window: HWND) -> Option<Bounds> {
     attribute(window, DWMWA_EXTENDED_FRAME_BOUNDS)
         .or_else(|| {
             let mut frame = RECT::default();
@@ -106,6 +116,7 @@ mod tests {
     #[test]
     fn shot_is_named_after_the_window_on_it() {
         let window = |title: &str, area, is_active| Window {
+            handle: 0,
             area,
             title: title.to_owned(),
             is_active,

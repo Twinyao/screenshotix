@@ -1,3 +1,5 @@
+pub mod video;
+
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -7,6 +9,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_
 
 use crate::color::Color;
 use crate::hotkey::Hotkey;
+use crate::settings::video::Video;
 use crate::shapes::Pen;
 use crate::texts::{Language, Texts};
 use crate::{NAME, files};
@@ -79,6 +82,28 @@ impl Mode {
     ];
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Shoot(Mode),
+    Record,
+    RecordSame,
+    Pause,
+}
+
+impl Action {
+    pub const ALL: [Self; 8] = [
+        Self::Shoot(Mode::Region),
+        Self::Shoot(Mode::Window),
+        Self::Shoot(Mode::Screen),
+        Self::Shoot(Mode::AllScreens),
+        Self::Shoot(Mode::Scrolling),
+        Self::Record,
+        Self::RecordSame,
+        Self::Pause,
+    ];
+    const OF_VIDEO: [Self; 3] = [Self::Record, Self::RecordSame, Self::Pause];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hotkeys {
@@ -87,6 +112,9 @@ pub struct Hotkeys {
     screen: Option<Hotkey>,
     all_screens: Option<Hotkey>,
     scrolling: Option<Hotkey>,
+    record: Option<Hotkey>,
+    record_same: Option<Hotkey>,
+    pause: Option<Hotkey>,
 }
 
 impl Default for Hotkeys {
@@ -97,36 +125,54 @@ impl Default for Hotkeys {
             screen: Some(Hotkey::print_screen(MOD_SHIFT)),
             all_screens: Some(Hotkey::print_screen(MOD_CONTROL)),
             scrolling: Some(Hotkey::print_screen(MOD_CONTROL | MOD_ALT)),
+            record: Some(Hotkey::print_screen(MOD_CONTROL | MOD_SHIFT)),
+            record_same: None,
+            pause: None,
         }
     }
 }
 
 impl Hotkeys {
-    pub const fn get(&self, mode: Mode) -> Option<Hotkey> {
-        match mode {
-            Mode::Region => self.region,
-            Mode::Window => self.window,
-            Mode::Screen => self.screen,
-            Mode::AllScreens => self.all_screens,
-            Mode::Scrolling => self.scrolling,
+    pub const fn get(&self, action: Action) -> Option<Hotkey> {
+        match action {
+            Action::Shoot(Mode::Region) => self.region,
+            Action::Shoot(Mode::Window) => self.window,
+            Action::Shoot(Mode::Screen) => self.screen,
+            Action::Shoot(Mode::AllScreens) => self.all_screens,
+            Action::Shoot(Mode::Scrolling) => self.scrolling,
+            Action::Record => self.record,
+            Action::RecordSame => self.record_same,
+            Action::Pause => self.pause,
         }
     }
 
-    pub const fn set(&mut self, mode: Mode, hotkey: Option<Hotkey>) {
-        let place = match mode {
-            Mode::Region => &mut self.region,
-            Mode::Window => &mut self.window,
-            Mode::Screen => &mut self.screen,
-            Mode::AllScreens => &mut self.all_screens,
-            Mode::Scrolling => &mut self.scrolling,
+    pub const fn set(&mut self, action: Action, hotkey: Option<Hotkey>) {
+        let place = match action {
+            Action::Shoot(Mode::Region) => &mut self.region,
+            Action::Shoot(Mode::Window) => &mut self.window,
+            Action::Shoot(Mode::Screen) => &mut self.screen,
+            Action::Shoot(Mode::AllScreens) => &mut self.all_screens,
+            Action::Shoot(Mode::Scrolling) => &mut self.scrolling,
+            Action::Record => &mut self.record,
+            Action::RecordSame => &mut self.record_same,
+            Action::Pause => &mut self.pause,
         };
         *place = hotkey;
     }
 
-    pub fn owner(&self, hotkey: Hotkey) -> Option<Mode> {
-        Mode::ALL
+    pub fn owner(&self, hotkey: Hotkey) -> Option<Action> {
+        Action::ALL
             .into_iter()
-            .find(|mode| self.get(*mode) == Some(hotkey))
+            .find(|action| self.get(*action) == Some(hotkey))
+    }
+
+    fn leave_repeated_to_first_owner(&mut self) {
+        for action in Action::OF_VIDEO {
+            let owner = self.get(action).and_then(|hotkey| self.owner(hotkey));
+            if owner.is_some_and(|owner| owner != action) {
+                self.set(action, None);
+            }
+        }
     }
 }
 
@@ -145,6 +191,8 @@ pub struct Settings {
     pub hotkeys: Hotkeys,
     pub folder: PathBuf,
     pub file_name: String,
+    #[serde(deserialize_with = "Video::mended")]
+    pub video: Video,
 }
 
 impl Default for Settings {
@@ -164,6 +212,7 @@ impl Default for Settings {
                 .unwrap_or_default()
                 .join(NAME),
             file_name: Texts::of(Language::System).file_name_template.to_owned(),
+            video: Video::default(),
         }
     }
 }
@@ -220,6 +269,7 @@ impl Settings {
         let mut settings: Self = serde_json::from_slice(&fs::read(file)?)?;
         let thickness = settings.pen.thickness;
         settings.pen.thickness = thickness.clamp(Pen::THINNEST, Pen::THICKEST);
+        settings.hotkeys.leave_repeated_to_first_owner();
         Ok(settings)
     }
 
@@ -335,8 +385,52 @@ mod tests {
     #[test]
     fn default_hotkeys_differ() {
         let hotkeys = Hotkeys::default();
-        for mode in Mode::ALL {
-            assert_eq!(hotkeys.owner(hotkeys.get(mode).unwrap()), Some(mode));
+        for action in Mode::ALL
+            .map(Action::Shoot)
+            .into_iter()
+            .chain([Action::Record])
+        {
+            assert_eq!(hotkeys.owner(hotkeys.get(action).unwrap()), Some(action));
         }
+        assert_eq!(
+            hotkeys.get(Action::Record),
+            "Ctrl+Shift+PrtScr".parse().ok()
+        );
+        assert_eq!(hotkeys.get(Action::RecordSame), None);
+        assert_eq!(hotkeys.get(Action::Pause), None);
+    }
+
+    #[test]
+    fn every_action_keeps_its_own_hotkey() {
+        let mut hotkeys = Hotkeys::default();
+        for (number, action) in (1..).zip(Action::ALL) {
+            hotkeys.set(action, format!("F{number}").parse().ok());
+        }
+        for (number, action) in (1..).zip(Action::ALL) {
+            let hotkey = format!("F{number}").parse().unwrap();
+            assert_eq!(hotkeys.get(action), Some(hotkey));
+            assert_eq!(hotkeys.owner(hotkey), Some(action));
+        }
+    }
+
+    #[test]
+    fn video_hotkeys_of_old_files_give_way_to_the_ones_of_the_user() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        let read = |hotkeys: &str| {
+            fs::write(&file, format!(r#"{{"hotkeys":{hotkeys}}}"#)).unwrap();
+            Settings::load(&file).hotkeys
+        };
+        let usual = Hotkeys::default();
+        assert_eq!(read(r#"{"region":"F9"}"#).record, usual.record);
+
+        let taken = read(r#"{"window":"Ctrl+Shift+PrtScr"}"#);
+        assert_eq!(taken.window, usual.record);
+        assert_eq!(taken.record, None);
+
+        let repeated = read(r#"{"record":"F7","record_same":"F7","pause":"PrtScr"}"#);
+        assert_eq!(repeated.record, "F7".parse().ok());
+        assert_eq!((repeated.record_same, repeated.pause), (None, None));
+        assert_eq!(repeated.region, usual.region);
     }
 }

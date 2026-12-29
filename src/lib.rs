@@ -22,6 +22,7 @@ pub mod painter;
 pub mod perforation;
 pub mod picture;
 mod printing;
+pub mod recording;
 mod scrolling;
 pub mod session;
 pub mod settings;

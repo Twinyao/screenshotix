@@ -64,6 +64,7 @@ pub enum Command {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pointer {
+    Arrow,
     Cross,
     Hand,
     Move,
@@ -934,7 +935,7 @@ fn is_big_enough(area: &Area) -> bool {
     area.width() >= SMALLEST_SELECTION && area.height() >= SMALLEST_SELECTION
 }
 
-fn pointer_of(edges: Edges) -> Pointer {
+pub(crate) fn pointer_of(edges: Edges) -> Pointer {
     match (edges.is_corner(), edges.left == edges.top) {
         (true, true) => Pointer::DiagonalDown,
         (true, false) => Pointer::DiagonalUp,

@@ -6,19 +6,36 @@ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_NULL};
 
 use crate::pages::Page;
+use crate::recording::Subject;
+use crate::recording::messages::News;
+use crate::recording::timeline::Moment;
 use crate::settings::Mode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    Hotkey,
+    Hotkey(Moment),
     Menu,
     Window,
 }
 
-#[derive(Clone, Copy)]
+impl Source {
+    pub fn moment(self) -> Moment {
+        match self {
+            Self::Hotkey(pressed) => pressed,
+            Self::Menu | Self::Window => Moment::now(),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub enum Event {
     ShotRequested(Mode, Source),
     ShotFinished,
+    RecordingRequested(Subject, Source),
+    PauseRequested(Source),
+    StopRequested,
+    NewsHeard(News),
+    RecorderGone,
     MenuRequested(POINT),
     PageRequested(Page),
     QuietSwitched,

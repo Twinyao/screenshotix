@@ -269,6 +269,15 @@ pub struct Bounds {
 }
 
 impl Bounds {
+    pub const fn sized(x: i32, y: i32, width: i32, height: i32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
     pub const fn is_empty(&self) -> bool {
         self.width <= 0 || self.height <= 0
     }

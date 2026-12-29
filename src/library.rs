@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::ptr::null;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
 use windows_sys::Win32::Foundation::{
@@ -79,6 +79,12 @@ impl Moment {
         };
         is_known.then(|| Self::from(&local))
     }
+}
+
+pub(crate) fn system_time(time: &FILETIME) -> SystemTime {
+    let ticks = u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+    let seconds = (ticks / TICKS_PER_SECOND).saturating_sub(SECONDS_BEFORE_UNIX);
+    UNIX_EPOCH + Duration::from_secs(seconds)
 }
 
 impl From<&SYSTEMTIME> for Moment {
@@ -257,6 +263,11 @@ pub fn shots(folder: &Path) -> Vec<Shot> {
             .then_with(|| second.name.cmp(&first.name))
     });
     shots
+}
+
+pub fn name_of(file: &Path) -> String {
+    let name = file.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 pub fn show_in_folder(file: &Path) -> io::Result<()> {

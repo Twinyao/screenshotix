@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
+use std::process;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
 
@@ -8,14 +9,19 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HINSTANCE, HWND, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+use windows_sys::Win32::UI::Accessibility::{
+    HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent, WINEVENTPROC,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetDoubleClickTime, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CS_DBLCLKS, CreateWindowExW, FindWindowW, IDYES,
-    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
-    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, PostMessageW, RegisterClassExW,
-    USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WNDCLASSEXW, WNDPROC, WS_EX_TOOLWINDOW, WS_POPUP,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_SETFOREGROUND,
+    MB_TOPMOST, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, PostMessageW,
+    RegisterClassExW, USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WNDCLASSEXW, WNDPROC,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use crate::NAME;
@@ -57,6 +63,11 @@ pub fn check(is_done: bool) -> io::Result<()> {
     Err(io::Error::last_os_error())
 }
 
+pub fn end_process(code: u8) -> ! {
+    unsafe { TerminateProcess(GetCurrentProcess(), code.into()) };
+    process::abort()
+}
+
 pub fn double_click_time() -> Duration {
     Duration::from_millis(unsafe { GetDoubleClickTime() }.into())
 }
@@ -76,6 +87,10 @@ pub(crate) fn show_error_over(owner: HWND, error: &io::Error) {
 
 pub fn ask(question: &str) -> bool {
     show_message(null_mut(), question, MB_ICONQUESTION | MB_YESNO) == IDYES
+}
+
+pub fn warn(message: &str) {
+    show_message(null_mut(), message, MB_ICONWARNING | MB_TOPMOST);
 }
 
 pub fn tell(message: &str) {
@@ -160,6 +175,25 @@ pub fn create_window(
         )
     };
     check(!window.is_null()).map(|()| window)
+}
+
+pub struct EventHook(HWINEVENTHOOK);
+
+impl EventHook {
+    pub fn new(
+        (first, last): (u32, u32),
+        (process, thread): (u32, u32),
+        flags: u32,
+        listen: WINEVENTPROC,
+    ) -> Self {
+        Self(unsafe { SetWinEventHook(first, last, null_mut(), listen, process, thread, flags) })
+    }
+}
+
+impl Drop for EventHook {
+    fn drop(&mut self) {
+        unsafe { UnhookWinEvent(self.0) };
+    }
 }
 
 #[cfg(test)]

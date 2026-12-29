@@ -1,3 +1,8 @@
+mod menu;
+mod recorder;
+#[cfg(test)]
+mod tests;
+
 use std::path::PathBuf;
 use std::process::Child;
 use std::ptr::null_mut;
@@ -7,34 +12,42 @@ use std::time::Duration;
 use std::{env, io, mem};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilterEx, DefWindowProcW, DestroyWindow, DispatchMessageW, EndMenu,
     GetMessageW, KillTimer, MSG, MSGFLT_ALLOW, PostMessageW, RegisterWindowMessageW, SetTimer,
-    WM_APP, WM_CLOSE, WM_ENDSESSION, WM_HOTKEY, WM_TIMER,
+    WM_APP, WM_CLOSE, WM_COPYDATA, WM_ENDSESSION, WM_HOTKEY, WM_TIMER,
 };
 
-use crate::NAME;
+use self::recorder::{Parting, Recorder, State};
 use crate::events::{self, Event, Source};
 use crate::hotkey::Hotkey;
 use crate::launch::{Launch, windows_folder};
 use crate::pages::{self, Page};
+use crate::recording::messages::{News, Order};
+use crate::recording::timeline::{Moment, SECOND};
+use crate::recording::{Subject, draft};
 use crate::session::{self, Outcome, Report};
-use crate::settings::{Mode, Settings};
+use crate::settings::{Action, Mode, Settings};
 use crate::texts::Texts;
-use crate::tray::{self, Item, Tray};
+use crate::tray::{self, Tray};
 use crate::update;
 use crate::win::{self, wide};
+use crate::{NAME, library};
 
-const WINDOW_CLASS: &str = "ScreenshotixAgent";
+pub(crate) const WINDOW_CLASS: &str = "ScreenshotixAgent";
 const TRAY_MESSAGE: u32 = WM_APP + 1;
 const FINISHED_MESSAGE: u32 = WM_APP + 2;
 const RELOAD_REQUEST: u32 = WM_APP + 3;
 const PAUSE_REQUEST: u32 = WM_APP + 4;
 const SHOT_REQUEST: u32 = WM_APP + 5;
 const OPEN_REQUEST: u32 = WM_APP + 6;
+const RECORD_REQUEST: u32 = WM_APP + 7;
+const RECORDER_GONE_MESSAGE: u32 = WM_APP + 8;
+const KEEPS_MENU: [u32; 2] = [WM_TIMER, FINISHED_MESSAGE];
 const PROBE_HOTKEY_ID: i32 = 100;
 const PAUSE_TIMER: usize = 1;
 const TRAY_TIMER: usize = 2;
@@ -42,12 +55,14 @@ const PAUSE_LIMIT_MS: u32 = 15_000;
 const TRAY_RETRY_MS: u32 = 2_000;
 const MENU_FADE: Duration = Duration::from_millis(500);
 const WINDOW_FADE: Duration = Duration::from_millis(350);
+const NEXT_RECORDING_LIMIT: i64 = 10 * SECOND;
 
 #[derive(Clone, Copy)]
 pub enum Request {
     Reload,
     PauseHotkeys,
     Shoot(Mode),
+    Record(Subject),
     OpenWindow,
     Quit,
 }
@@ -57,6 +72,7 @@ pub fn send(request: Request) -> bool {
         Request::Reload => (RELOAD_REQUEST, 0),
         Request::PauseHotkeys => (PAUSE_REQUEST, 0),
         Request::Shoot(mode) => (SHOT_REQUEST, mode as usize),
+        Request::Record(subject) => (RECORD_REQUEST, subject as usize),
         Request::OpenWindow => (OPEN_REQUEST, 0),
         Request::Quit => (WM_CLOSE, 0),
     };
@@ -79,8 +95,12 @@ pub fn run(first_page: Option<Page>) -> io::Result<()> {
     let _ = env::set_current_dir(windows_folder());
     let mut agent = Agent::new()?;
     let _ = update::remove_previous();
+    if let Ok(drafts) = draft::folder() {
+        draft::remove_empty(&drafts);
+    }
     agent.show_tray();
     agent.register_hotkeys();
+    agent.recorder.adopt();
     if let Some(page) = first_page {
         agent.open_page(page);
     }
@@ -94,12 +114,46 @@ pub fn run(first_page: Option<Page>) -> io::Result<()> {
         }
     }
     let work = agent.work.take();
+    let nobody = Recorder::new(null_mut(), 0);
+    let mut recorder = mem::replace(&mut agent.recorder, nobody);
     drop(agent);
+    let parting = recorder.finish();
     if let Some(work) = work {
         let _ = work.join();
     }
     session::wait_for_saving();
-    Ok(())
+    result_of(parting)
+}
+
+fn result_of(parting: Parting) -> io::Result<()> {
+    let texts = &Texts::current().video;
+    let detail = match parting {
+        Parting::Usual | Parting::Told => return Ok(()),
+        Parting::Failed(error) => return Err(error),
+        Parting::Interrupted(Some(draft)) => draft.display().to_string(),
+        Parting::Interrupted(None) => texts.nothing_recorded.to_owned(),
+    };
+    let text = format!("{}\n{detail}", texts.interrupted);
+    Err(io::Error::other(text))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Notified {
+    Shot(PathBuf),
+    Video(PathBuf),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct NextRecording {
+    subject: Subject,
+    source: Source,
+    asked: Moment,
+}
+
+impl NextRecording {
+    fn is_awaited(&self) -> bool {
+        Moment::now().0 - self.asked.0 <= NEXT_RECORDING_LIMIT
+    }
 }
 
 struct Agent {
@@ -107,9 +161,11 @@ struct Agent {
     tray: Tray,
     settings: Settings,
     page_window: Option<Child>,
-    notified_file: Option<PathBuf>,
+    notified: Option<Notified>,
     taken_hotkeys: Vec<Hotkey>,
     work: Option<JoinHandle<()>>,
+    recorder: Recorder,
+    next_recording: Option<NextRecording>,
     sender: Sender<Outcome>,
     outcomes: Receiver<Outcome>,
     is_active: bool,
@@ -127,9 +183,11 @@ impl Agent {
             tray: Tray::new(window, TRAY_MESSAGE),
             settings: Settings::load(&Settings::file()),
             page_window: None,
-            notified_file: None,
+            notified: None,
             taken_hotkeys: Vec::new(),
             work: None,
+            recorder: Recorder::new(window, RECORDER_GONE_MESSAGE),
+            next_recording: None,
             sender,
             outcomes,
             is_active: true,
@@ -147,7 +205,16 @@ impl Agent {
             Event::MenuRequested(point) => self.show_menu(point),
             Event::PageRequested(page) => self.open_page(page),
             Event::QuietSwitched => self.switch_quiet(),
-            Event::NotificationClicked => self.edit_notified_file(),
+            Event::RecordingRequested(subject, source) => self.record(subject, source),
+            Event::PauseRequested(source) => {
+                Order::Pause(source.moment()).send();
+            }
+            Event::StopRequested => {
+                Order::Finish(Moment::now()).send();
+            }
+            Event::NewsHeard(news) => self.hear(news),
+            Event::RecorderGone => self.part_with_recorder(),
+            Event::NotificationClicked => self.open_notified_file(),
             Event::TaskbarCreated => self.show_tray(),
             Event::SettingsChanged | Event::TimerElapsed(PAUSE_TIMER) => self.reload(),
             Event::HotkeysPaused => {
@@ -159,15 +226,92 @@ impl Agent {
         }
     }
 
-    fn edit_notified_file(&mut self) {
-        if let Some(file) = self.notified_file.clone() {
-            self.start(move || session::edit(&file));
+    fn open_notified_file(&mut self) {
+        match self.notified.clone() {
+            Some(Notified::Shot(file)) => self.start(move || session::edit(&file)),
+            Some(Notified::Video(file)) => {
+                self.spawn(move || library::show_in_folder(&file).map(|()| Report::Cancelled));
+            }
+            None => {}
+        }
+    }
+
+    fn record(&mut self, subject: Subject, source: Source) {
+        if !self.recorder.is_running() {
+            self.start_recorder(subject, source);
+        } else if self.recorder.is_ending() {
+            self.next_recording = Some(NextRecording {
+                subject,
+                source,
+                asked: source.moment(),
+            });
+        } else if let Source::Hotkey(pressed) = source {
+            Order::Toggle(pressed).send();
+        }
+    }
+
+    fn start_recorder(&mut self, subject: Subject, source: Source) {
+        let is_minimizing = source == Source::Window && pages::send(pages::Request::Minimize);
+        let pause = if is_minimizing {
+            WINDOW_FADE
+        } else {
+            Duration::ZERO
+        };
+        self.recorder.start(subject, pause);
+    }
+
+    fn hear(&mut self, news: News) {
+        self.recorder.state = State::after(&news);
+        self.tray.mark(self.recorder.is_recording());
+        if self.settings.is_quiet && !news.is_fault() {
+            return;
+        }
+        let Some((title, text)) = news.words() else {
+            return;
+        };
+        let (text, file) = match (news.kept(), &news) {
+            (Some(draft), _) => {
+                let is_kept = Texts::current().video.rest_is_kept;
+                (format!("{text}\n{is_kept}"), Some(draft.to_owned()))
+            }
+            (None, News::Saved { files, .. }) => (text, files.first().cloned()),
+            _ => (text, None),
+        };
+        self.notify(title, &text, file.map(Notified::Video));
+    }
+
+    fn part_with_recorder(&mut self) {
+        while let Some(parting) = self.recorder.part() {
+            self.tray.mark(false);
+            if !matches!(parting, Parting::Usual) {
+                self.next_recording = None;
+            }
+            self.tell_about_parting(parting);
+        }
+        let next = self.next_recording.take();
+        if let Some(next) = next.filter(NextRecording::is_awaited) {
+            self.record(next.subject, next.source);
+        }
+    }
+
+    fn tell_about_parting(&mut self, parting: Parting) {
+        let texts = &Texts::current().video;
+        match parting {
+            Parting::Usual | Parting::Told => {}
+            Parting::Failed(error) => self.complain(&error),
+            Parting::Interrupted(Some(draft)) => {
+                let draft = Some(Notified::Video(draft));
+                self.notify(texts.interrupted, texts.rest_is_kept, draft);
+            }
+            Parting::Interrupted(None) => {
+                self.notify(texts.interrupted, texts.nothing_recorded, None);
+            }
         }
     }
 
     fn shoot(&mut self, mode: Mode, source: Source) {
         let pause = match source {
-            Source::Hotkey => Duration::ZERO,
+            Source::Hotkey(_) => Duration::ZERO,
             Source::Menu => MENU_FADE,
             Source::Window => WINDOW_FADE,
         };
@@ -206,16 +350,18 @@ impl Agent {
             Err(error) => self.complain(&error),
             Ok(Report::Copied) if !is_quiet => self.notify(texts.copied, NAME, None),
             Ok(Report::Saved(file)) if !is_quiet => {
-                let name = file.file_name().unwrap_or_default();
-                let name = name.to_string_lossy().into_owned();
-                self.notify(texts.saved, &name, Some(file));
+                self.notify(
+                    texts.saved,
+                    &library::name_of(&file),
+                    Some(Notified::Shot(file)),
+                );
             }
             Ok(_) => {}
         }
     }
 
-    fn notify(&mut self, title: &str, text: &str, file: Option<PathBuf>) {
-        self.notified_file = file;
+    fn notify(&mut self, title: &str, text: &str, file: Option<Notified>) {
+        self.notified = file;
         self.tray.notify(title, text);
     }
 
@@ -223,30 +369,8 @@ impl Agent {
         self.notify(Texts::current().failed, &error.to_string(), None);
     }
 
-    fn show_menu(&self, point: POINT) {
-        let texts = Texts::current();
-        let shot = |title: &str, mode| {
-            let hotkey = self.settings.hotkeys.get(mode);
-            let title = hotkey.map_or(title.to_owned(), |hotkey| format!("{title}\t{hotkey}"));
-            Item::Action(title, Event::ShotRequested(mode, Source::Menu))
-        };
-        let page = |title: &str, page| Item::Action(title.to_owned(), Event::PageRequested(page));
-        let items = [
-            shot(texts.take_shot, Mode::Region),
-            shot(texts.scrolling_shot, Mode::Scrolling),
-            Item::Separator,
-            page(texts.history, Page::History),
-            Item::Switch(
-                texts.quiet_mode.to_owned(),
-                self.settings.is_quiet,
-                Event::QuietSwitched,
-            ),
-            page(texts.settings, Page::Settings),
-            page(texts.about, Page::About),
-            page(texts.check_for_updates, Page::Updates),
-            Item::Separator,
-            Item::Action(texts.exit.to_owned(), Event::QuitRequested),
-        ];
+    fn show_menu(&mut self, point: POINT) {
+        let items = self.menu_items();
         if let Some(event) = self.tray.choose(point, &items) {
             events::forget_menu_requests();
             events::push(event);
@@ -299,7 +423,7 @@ impl Agent {
 
     fn register_hotkeys(&mut self) {
         let taken: Vec<Hotkey> = (0..)
-            .zip(Mode::ALL.map(|mode| self.settings.hotkeys.get(mode)))
+            .zip(Action::ALL.map(|action| self.settings.hotkeys.get(action)))
             .filter_map(|(id, hotkey)| hotkey.filter(|hotkey| !register(self.window, id, *hotkey)))
             .collect();
         let known = mem::replace(&mut self.taken_hotkeys, taken);
@@ -317,7 +441,7 @@ impl Agent {
 
     fn unregister_hotkeys(&self) {
         unsafe { KillTimer(self.window, PAUSE_TIMER) };
-        for id in 0..Mode::ALL.len() as i32 {
+        for id in 0..Action::ALL.len() as i32 {
             unsafe { UnregisterHotKey(self.window, id) };
         }
     }
@@ -340,9 +464,24 @@ fn register(window: HWND, id: i32, hotkey: Hotkey) -> bool {
     unsafe { RegisterHotKey(window, id, modifiers, u32::from(hotkey.key)) != 0 }
 }
 
-fn shot_event(mode: usize, source: Source) -> Option<Event> {
+fn hotkey_event(id: usize, pressed: Moment) -> Option<Event> {
+    let source = Source::Hotkey(pressed);
+    Some(match *Action::ALL.get(id)? {
+        Action::Shoot(mode) => Event::ShotRequested(mode, source),
+        Action::Record => Event::RecordingRequested(Subject::Region, source),
+        Action::RecordSame => Event::RecordingRequested(Subject::Same, source),
+        Action::Pause => Event::PauseRequested(source),
+    })
+}
+
+fn shot_event(mode: usize) -> Option<Event> {
     let mode = Mode::ALL.get(mode)?;
-    Some(Event::ShotRequested(*mode, source))
+    Some(Event::ShotRequested(*mode, Source::Window))
+}
+
+fn recording_event(subject: usize) -> Option<Event> {
+    let subject = Subject::ALL.get(subject)?;
+    Some(Event::RecordingRequested(*subject, Source::Window))
 }
 
 fn taskbar_created() -> u32 {
@@ -356,8 +495,15 @@ unsafe extern "system" fn procedure(
     second: LPARAM,
 ) -> LRESULT {
     let event = match message {
-        WM_HOTKEY => shot_event(first, Source::Hotkey),
-        SHOT_REQUEST => shot_event(first, Source::Window),
+        WM_HOTKEY => hotkey_event(first, Moment::of_message()),
+        SHOT_REQUEST => shot_event(first),
+        RECORD_REQUEST => recording_event(first),
+        WM_COPYDATA => {
+            let data = unsafe { (second as *const COPYDATASTRUCT).as_ref() };
+            let news = data.and_then(|data| unsafe { News::of(data) });
+            news.map(Event::NewsHeard)
+        }
+        RECORDER_GONE_MESSAGE => Some(Event::RecorderGone),
         FINISHED_MESSAGE => Some(Event::ShotFinished),
         RELOAD_REQUEST => Some(Event::SettingsChanged),
         PAUSE_REQUEST => Some(Event::HotkeysPaused),
@@ -375,103 +521,9 @@ unsafe extern "system" fn procedure(
     let Some(event) = event else {
         return unsafe { DefWindowProcW(window, message, first, second) };
     };
-    if message != WM_TIMER && message != FINISHED_MESSAGE {
+    if !KEEPS_MENU.contains(&message) {
         unsafe { EndMenu() };
     }
     events::push(event);
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
-
-    use super::*;
-    use crate::win::on_hidden_desktop;
-
-    #[test]
-    fn closing_the_hidden_window_stops_the_agent() {
-        on_hidden_desktop("ScreenshotixQuitTest", || {
-            let agent = Agent::new().unwrap();
-            unsafe { SendMessageW(agent.window, WM_CLOSE, 0, 0) };
-            assert!(matches!(events::pop(), Some(Event::QuitRequested)));
-        });
-    }
-
-    #[test]
-    fn window_asks_for_the_chosen_shot() {
-        on_hidden_desktop("ScreenshotixShotTest", || {
-            let agent = Agent::new().unwrap();
-            for mode in Mode::ALL {
-                unsafe { SendMessageW(agent.window, SHOT_REQUEST, mode as usize, 0) };
-                assert!(matches!(
-                    events::pop(),
-                    Some(Event::ShotRequested(chosen, Source::Window)) if chosen == mode
-                ));
-            }
-            unsafe { SendMessageW(agent.window, SHOT_REQUEST, 99, 0) };
-            assert!(events::pop().is_none());
-        });
-    }
-
-    #[test]
-    fn notification_remembers_only_its_own_file() {
-        on_hidden_desktop("ScreenshotixNotifyTest", || {
-            let mut agent = Agent::new().unwrap();
-            agent.settings.is_quiet = false;
-            let file = PathBuf::from("shot.png");
-            let cases = [
-                (Ok(Report::Saved(file.clone())), Some(file.clone())),
-                (Ok(Report::Cancelled), Some(file.clone())),
-                (Ok(Report::Copied), None),
-                (Ok(Report::Saved(file.clone())), Some(file)),
-                (Err(io::ErrorKind::NotFound.into()), None),
-            ];
-            for (outcome, expected) in cases {
-                agent.report(outcome);
-                assert_eq!(agent.notified_file, expected);
-            }
-        });
-    }
-
-    #[test]
-    fn busy_agent_refuses_a_second_start_but_not_a_spawn() {
-        on_hidden_desktop("ScreenshotixBusyTest", || {
-            let mut agent = Agent::new().unwrap();
-            let (finish, is_finished) = channel::<()>();
-            let long_work = move || {
-                let _ = is_finished.recv();
-                Ok(Report::Cancelled)
-            };
-            agent.start(long_work);
-            agent.start(|| Ok(Report::Copied));
-            agent.spawn(|| Ok(Report::Copied)).join().unwrap();
-            assert_eq!(agent.outcomes.recv().unwrap().unwrap(), Report::Copied);
-            drop(finish);
-            agent.work.take().unwrap().join().unwrap();
-            assert_eq!(agent.outcomes.recv().unwrap().unwrap(), Report::Cancelled);
-            assert!(agent.outcomes.try_recv().is_err());
-            agent.start(|| Ok(Report::Copied));
-            assert_eq!(agent.outcomes.recv().unwrap().unwrap(), Report::Copied);
-        });
-    }
-
-    #[test]
-    fn taken_hotkey_is_reported_once() {
-        on_hidden_desktop("ScreenshotixTakenTest", || {
-            let mut agent = Agent::new().unwrap();
-            let rival = win::create_hidden_window("ScreenshotixRival", Some(DefWindowProcW));
-            let hotkey: Hotkey = "Ctrl+Alt+Shift+Win+F24".parse().unwrap();
-            assert!(register(rival.unwrap(), 0, hotkey));
-            for mode in Mode::ALL {
-                agent.settings.hotkeys.set(mode, Some(hotkey));
-            }
-            for is_first in [true, false] {
-                agent.notified_file = Some(PathBuf::from("shot.png"));
-                agent.register_hotkeys();
-                assert_eq!(agent.notified_file.is_none(), is_first);
-                assert_eq!(agent.taken_hotkeys.len(), Mode::ALL.len());
-            }
-        });
-    }
 }

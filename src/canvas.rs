@@ -3,7 +3,7 @@ use std::ptr::null;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE, D2D1_ALPHA_MODE_IGNORE, D2D1_ALPHA_MODE_PREMULTIPLIED,
-    D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
+    D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
     D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
@@ -13,19 +13,21 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_LINE_JOIN_ROUND,
     D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE,
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap, ID2D1Factory,
-    ID2D1PathGeometry, ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
+    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap, ID2D1Device, ID2D1Factory,
+    ID2D1Factory1, ID2D1PathGeometry, ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_HIT_TEST_METRICS, DWRITE_TEXT_METRICS,
-    DWriteCreateFactory, IDWriteFactory, IDWriteTextLayout,
+    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    DWRITE_HIT_TEST_METRICS, DWRITE_TEXT_METRICS, DWriteCreateFactory, IDWriteFactory,
+    IDWriteTextLayout,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Imaging::{
     GUID_WICPixelFormat32bppPBGRA, IWICBitmap, WICBitmapCacheOnLoad,
 };
-use windows_core::{Result, w};
+use windows_core::{Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::codec;
@@ -44,7 +46,7 @@ pub struct Graphics {
     dashed: ID2D1StrokeStyle,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ink {
     pub color: Color,
     pub opacity: f32,
@@ -137,14 +139,27 @@ impl Graphics {
         Ok(Picture::new(width, height, pixels))
     }
 
+    pub fn drawing_device(&self, device: &IDXGIDevice) -> Result<ID2D1Device> {
+        let drawing: ID2D1Factory1 = self.drawing.cast()?;
+        unsafe { drawing.CreateDevice(device) }
+    }
+
     pub fn label(&self, text: &str, size: f32) -> Result<Label> {
+        self.label_of_weight(text, size, DWRITE_FONT_WEIGHT_SEMI_BOLD)
+    }
+
+    pub fn regular_label(&self, text: &str, size: f32) -> Result<Label> {
+        self.label_of_weight(text, size, DWRITE_FONT_WEIGHT_REGULAR)
+    }
+
+    fn label_of_weight(&self, text: &str, size: f32, weight: DWRITE_FONT_WEIGHT) -> Result<Label> {
         let units: Vec<u16> = text.encode_utf16().collect();
         let mut metrics = DWRITE_TEXT_METRICS::default();
         let layout = unsafe {
             let format = self.writing.CreateTextFormat(
                 w!("Segoe UI"),
                 None,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                weight,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
                 size,
@@ -172,7 +187,7 @@ impl Graphics {
                 let Some((first, rest)) = points.split_first() else {
                     continue;
                 };
-                sink.BeginFigure(*first, D2D1_FIGURE_BEGIN_HOLLOW);
+                sink.BeginFigure(*first, D2D1_FIGURE_BEGIN_FILLED);
                 if rest.is_empty() {
                     sink.AddLine(*first);
                 }
@@ -205,7 +220,7 @@ pub struct Canvas<'a> {
 }
 
 impl<'a> Canvas<'a> {
-    fn new(graphics: &'a Graphics, target: ID2D1RenderTarget) -> Result<Self> {
+    pub fn new(graphics: &'a Graphics, target: ID2D1RenderTarget) -> Result<Self> {
         let brush = unsafe {
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             target.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)
@@ -240,6 +255,10 @@ impl<'a> Canvas<'a> {
 
     pub fn clear(&self, color: Color) {
         unsafe { self.target.Clear(Some(&paint(color, 1.0))) };
+    }
+
+    pub fn erase(&self) {
+        unsafe { self.target.Clear(None) };
     }
 
     pub fn bitmap(&self, picture: &Picture) -> Result<ID2D1Bitmap> {
@@ -367,6 +386,13 @@ impl<'a> Canvas<'a> {
             self.target
                 .DrawGeometry(&figure, brush, width, &self.graphics.round);
         }
+        Ok(())
+    }
+
+    pub fn fill_figure(&self, corners: Vec<Point>, ink: impl Into<Ink>) -> Result<()> {
+        let figure = self.graphics.figure(&[corners])?;
+        let brush = self.brush(ink.into());
+        unsafe { self.target.FillGeometry(&figure, brush, None) };
         Ok(())
     }
 

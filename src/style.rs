@@ -14,6 +14,10 @@ pub const BLACK: Color32 = shade(Color::BLACK);
 pub const FILM: Color32 = shade(Color::FILM);
 pub const RING: Color32 = shade(Color::RING);
 pub const ERROR: Color32 = shade(Color::RED);
+pub const FADED: Color32 = shade(Color::FADED);
+pub const PAPER: Color32 = shade(Color::PAPER);
+pub const CELL: Color32 = shade(Color::CELL);
+pub const CELL_HOVERED: Color32 = shade(Color::CELL_HOVERED);
 pub const OUTLINE: Color32 = shade(Color::TRACK);
 pub const MOUNT: Color32 = shade(Color(0x00DD_E5F2));
 pub const TITLE_SIZE: f32 = 22.0;
@@ -21,7 +25,6 @@ pub const LARGE_SIZE: f32 = 15.0;
 pub const TEXT_SIZE: f32 = 14.0;
 pub const DETAIL_SIZE: f32 = 13.0;
 const INK: Color32 = shade(Color(0x0012_1A28));
-const PAPER: Color32 = shade(Color::PAPER);
 const BOLD: &str = "bold";
 
 #[derive(Clone, Copy)]
@@ -86,7 +89,7 @@ impl Colors {
         window: shade(Color::DARK),
         panel: shade(Color(0x000F_1520)),
         ink: PAPER,
-        soft: shade(Color::FADED),
+        soft: FADED,
         line: shade(Color::TABLE),
         plate: shade(Color(0x0022_2D42)),
         switch: shade(Color::TRACK),
@@ -98,8 +101,8 @@ impl Colors {
             hole: shade(Color::HOLE),
         },
         cell: Cell {
-            plate: shade(Color::CELL),
-            hovered: shade(Color::CELL_HOVERED),
+            plate: CELL,
+            hovered: CELL_HOVERED,
             ink: PAPER,
         },
     };

@@ -7,11 +7,13 @@ use windows_sys::Win32::Foundation::MAX_PATH;
 use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 
 use crate::pages::Page;
+use crate::recording::Subject;
 use crate::win;
 
 pub const BACKGROUND_ARGUMENT: &str = "--background";
 const WINDOW_ARGUMENT: &str = "--window";
 const EDIT_ARGUMENT: &str = "--edit";
+const RECORD_ARGUMENT: &str = "--record";
 const PROBE_ARGUMENT: &str = "--probe";
 const UPDATED_ARGUMENT: &str = "--updated";
 pub const UNINSTALL_ARGUMENT: &str = "--uninstall";
@@ -23,6 +25,7 @@ pub enum Launch {
     Background,
     Window(Page),
     Edit(PathBuf),
+    Record(Subject),
     Probe,
     Updated,
     Uninstall,
@@ -38,6 +41,10 @@ impl Launch {
                 Self::Window(page.unwrap_or(Page::Capture))
             }
             [name, file] if name == EDIT_ARGUMENT => Self::Edit(file.into()),
+            [name, subject] if name == RECORD_ARGUMENT => {
+                let subject = subject.to_str().and_then(Subject::from_name);
+                Self::Record(subject.unwrap_or(Subject::Region))
+            }
             [name] if name == PROBE_ARGUMENT => Self::Probe,
             [name] if name == UPDATED_ARGUMENT => Self::Updated,
             [name] if name == UNINSTALL_ARGUMENT => Self::Uninstall,
@@ -60,6 +67,7 @@ impl Launch {
             Self::Background => vec![BACKGROUND_ARGUMENT.into()],
             Self::Window(page) => vec![WINDOW_ARGUMENT.into(), page.name().into()],
             Self::Edit(file) => vec![EDIT_ARGUMENT.into(), file.into()],
+            Self::Record(subject) => vec![RECORD_ARGUMENT.into(), subject.name().into()],
             Self::Probe => vec![PROBE_ARGUMENT.into()],
             Self::Updated => vec![UPDATED_ARGUMENT.into()],
             Self::Uninstall => vec![UNINSTALL_ARGUMENT.into()],
@@ -92,6 +100,10 @@ mod tests {
             Launch::Window(Page::History),
             Launch::Window(Page::About),
             Launch::Edit(PathBuf::from(r"C:\Мои снимки\1 (2).png")),
+            Launch::Record(Subject::Region),
+            Launch::Record(Subject::Window),
+            Launch::Record(Subject::Screen),
+            Launch::Record(Subject::Same),
             Launch::Probe,
             Launch::Updated,
             Launch::Uninstall,
@@ -101,6 +113,8 @@ mod tests {
         }
         let unknown = ["--window", "nothing"].map(OsString::from);
         assert_eq!(Launch::of(&unknown), Launch::Window(Page::Capture));
+        let unknown = ["--record", "nothing"].map(OsString::from);
+        assert_eq!(Launch::of(&unknown), Launch::Record(Subject::Region));
         assert_eq!(Launch::of(&["--help".into()]), Launch::Usual);
     }
 }

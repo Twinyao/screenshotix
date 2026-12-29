@@ -23,7 +23,7 @@ use screenshotix::launch::Launch;
 use screenshotix::pages::Page;
 use screenshotix::settings::Settings;
 use screenshotix::texts::Texts;
-use screenshotix::{session, update, win};
+use screenshotix::{recording, session, update, win};
 
 const GRAPHICS_LIBRARY_VARIABLE: &str = "GLUTIN_WGL_OPENGL_DLL";
 
@@ -37,6 +37,7 @@ fn main() -> ExitCode {
             main_window::show(page).map_err(|error| io::Error::other(error.to_string()))
         }
         Launch::Edit(file) => session::edit(&file).map(|_| ()),
+        Launch::Record(subject) => recording::run(subject),
         Launch::Background if agent::is_running() => Ok(()),
         Launch::Background => agent::run(None),
         Launch::Usual if setup::is_wanted() => setup::show(),

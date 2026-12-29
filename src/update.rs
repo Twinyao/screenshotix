@@ -16,6 +16,8 @@ use windows_sys::Win32::Networking::WinHttp::{
 
 use crate::files;
 use crate::launch::Launch;
+use crate::recording::messages::{Order, RECORDER_CLASS};
+use crate::recording::timeline::Moment;
 use crate::texts::Texts;
 use crate::win::{self, wide};
 use crate::{NAME, agent, pages};
@@ -102,9 +104,14 @@ pub fn close_running() {
     let end = Instant::now() + CLOSING_LIMIT;
     agent::send(agent::Request::Quit);
     pages::send(pages::Request::Close);
-    while (agent::is_running() || pages::is_open()) && Instant::now() < end {
+    Order::Finish(Moment::now()).send();
+    while is_anything_open() && Instant::now() < end {
         thread::sleep(CLOSING_POLL);
     }
+}
+
+fn is_anything_open() -> bool {
+    agent::is_running() || pages::is_open() || win::find_window(RECORDER_CLASS).is_some()
 }
 
 pub fn finish() {
